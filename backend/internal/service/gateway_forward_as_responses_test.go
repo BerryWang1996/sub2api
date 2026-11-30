@@ -16,6 +16,7 @@ import (
 
 	"github.com/Wei-Shaw/sub2api/internal/config"
 	"github.com/Wei-Shaw/sub2api/internal/pkg/apicompat"
+	"github.com/Wei-Shaw/sub2api/internal/util/responseheaders"
 	"github.com/gin-gonic/gin"
 	"github.com/stretchr/testify/require"
 	"github.com/tidwall/gjson"
@@ -729,6 +730,83 @@ func TestForwardAsAnthropicCompatSamplesQuotaWithoutChangingResponse(t *testing.
 			baseline := forward(nil)
 			require.Equal(t, baseline, forward(&sessionWindowMockRepo{}))
 			require.Equal(t, baseline, forward(&sessionWindowMockRepo{updateExtraErr: errors.New("quota write failed")}))
+		})
+	}
+}
+
+func TestHandleResponsesBufferedStreamingResponse_ThinkingTokensBecomeReasoningTokens(t *testing.T) {
+	t.Parallel()
+	gin.SetMode(gin.TestMode)
+
+	rec := httptest.NewRecorder()
+	c, _ := gin.CreateTestContext(rec)
+
+	resp := &http.Response{
+		Header: http.Header{"x-request-id": []string{"rid_buffered_thinking"}},
+		Body: io.NopCloser(strings.NewReader(strings.Join([]string{
+			`event: message_start`,
+			`data: {"type":"message_start","message":{"id":"msg_t","type":"message","role":"assistant","content":[],"model":"claude-sonnet-4.5","stop_reason":"","usage":{"input_tokens":12,"output_tokens":1}}}`,
+			``,
+			`event: content_block_start`,
+			`data: {"type":"content_block_start","index":0,"content_block":{"type":"text","text":"hello"}}`,
+			``,
+			`event: message_delta`,
+			`data: {"type":"message_delta","delta":{"stop_reason":"end_turn"},"usage":{"output_tokens":120,"output_tokens_details":{"thinking_tokens":40}}}`,
+			``,
+		}, "\n"))),
+	}
+
+	result, err := (&GatewayService{}).handleResponsesBufferedStreamingResponse(resp, c, "claude-sonnet-4.5", "claude-sonnet-4.5", nil, time.Now(), apicompat.ResponsesClientToolMapping{})
+	require.NoError(t, err)
+	require.Equal(t, 120, result.Usage.OutputTokens)
+	require.Equal(t, int64(120), gjson.Get(rec.Body.String(), "usage.output_tokens").Int())
+	require.Equal(t, int64(40), gjson.Get(rec.Body.String(), "usage.output_tokens_details.reasoning_tokens").Int())
+}
+
+func TestAnthropicStreamPublishesModelWhenHeldToolNameIsEmitted(t *testing.T) {
+	for _, failBeforeWrite := range []bool{true, false} {
+		c, rec := newForwardedModelTestContext("/v1/messages", CompositeRouteSourceAI, true)
+		c.Set(toolNameRewriteKey, buildToolNameRewriteFromBody([]byte(toolNameSplitToolsBody)))
+		stream := tnSSEEvent(tnSSEDelta(t, 0, "text_delta", "text", "analyze_r"))
+		if failBeforeWrite {
+			stream += tnSSEEvent(`{"type":"error","error":{"type":"overloaded_error"}}`)
+		} else {
+			stream += tnSSEEvent(tnSSEDelta(t, 0, "text_delta", "text", "ea01 done"))
+			stream += tnSSEEvent(`{"type":"message_stop"}`)
+		}
+		resp := &http.Response{Header: http.Header{}, Body: io.NopCloser(strings.NewReader(stream))}
+		_, err := newToolNameSplitGatewayService().handleStreamingResponse(c.Request.Context(), resp, c, &Account{ID: 1}, time.Now(), "public-alias", "wire-model", false)
+		if failBeforeWrite {
+			require.Error(t, err)
+			require.False(t, c.Writer.Written())
+			require.Empty(t, c.Writer.Header().Get(responseheaders.ForwardedModelHeader))
+		} else {
+			require.NoError(t, err)
+			require.Equal(t, "read done", tnClientJoined(rec.Body.String(), "delta.text"))
+			require.Equal(t, "wire-model", rec.Result().Header.Get(responseheaders.ForwardedModelHeader))
+		}
+	}
+}
+
+func TestObserveAnthropicCompatQuotaUpdatesWindowAndSamplesOnce(t *testing.T) {
+	for _, typ := range []string{AccountTypeOAuth, AccountTypeSetupToken, AccountTypeAPIKey} {
+		t.Run(typ, func(t *testing.T) {
+			repo := &sessionWindowMockRepo{}
+			svc := &GatewayService{rateLimitService: newRateLimitServiceForTest(repo)}
+			windowEnd := time.Now().Add(time.Hour)
+			account := &Account{ID: 42, Platform: PlatformAnthropic, Type: typ, SessionWindowEnd: &windowEnd}
+			resp := &http.Response{StatusCode: http.StatusOK, Header: http.Header{}}
+			resp.Header.Set("anthropic-ratelimit-unified-5h-status", "allowed")
+			resp.Header.Set("anthropic-ratelimit-unified-7d-utilization", "0.26")
+			svc.observeAnthropicCompatQuota(context.Background(), account, resp)
+			require.Len(t, repo.updateExtraCalls, 1)
+			require.Equal(t, 0.26, repo.updateExtraCalls[0].Updates["passive_usage_7d_utilization"])
+			if typ == AccountTypeAPIKey {
+				require.Empty(t, repo.sessionWindowCalls)
+			} else {
+				require.Len(t, repo.sessionWindowCalls, 1)
+				require.Equal(t, "allowed", repo.sessionWindowCalls[0].Status)
+			}
 		})
 	}
 }

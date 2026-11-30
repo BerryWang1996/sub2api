@@ -364,7 +364,7 @@ func (d *AIRoutingDecider) request(ctx context.Context, p *AIRoutingPolicy, task
 	if err = d.authenticate(ctx, req, a, protocol); err != nil {
 		return r, err
 	}
-	a.ApplyHeaderOverrides(req.Header)
+	a.ApplyHeaderOverrides(req.Context(), req.Header)
 	req.Header.Set(AIRoutingInternalHeader, "1")
 	req.Header.Set("Content-Type", "application/json")
 	proxy := ""

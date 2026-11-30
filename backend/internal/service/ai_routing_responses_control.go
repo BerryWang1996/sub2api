@@ -143,6 +143,6 @@ func (s *OpenAIGatewayService) ForwardAIRoutingResponsesControl(ctx context.Cont
 	if method == http.MethodPost {
 		req.Header.Set("Content-Type", "application/json")
 	}
-	account.ApplyHeaderOverrides(req.Header)
+	account.ApplyHeaderOverrides(req.Context(), req.Header)
 	return s.doOpenAIUpstream(req, resolveAccountProxyURL(account), account)
 }

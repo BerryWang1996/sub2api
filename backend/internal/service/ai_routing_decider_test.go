@@ -46,6 +46,8 @@ func TestAIRoutingDeciderNativeAndGeneric(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			credentials := map[string]any{"api_key": "admin-key", "access_token": "admin-token", "model_mapping": map[string]any{tc.model: tc.model}}
+			credentials[credKeyHeaderOverrideEnabled] = true
+			credentials[credKeyHeaderOverrides] = map[string]any{"X-Source-Key": "{{api_key_id}}"}
 			account := &Account{ID: 41, Platform: tc.platform, Type: tc.credential, Credentials: credentials, Status: StatusActive, Schedulable: true, Concurrency: 1}
 			if tc.chat {
 				account.Extra = map[string]any{"openai_responses_supported": false}
@@ -56,6 +58,11 @@ func TestAIRoutingDeciderNativeAndGeneric(t *testing.T) {
 				require.NotEmpty(t, req.Header.Get(tc.secret))
 				require.True(t, HTTPUpstreamRedirectsDisabled(req.Context()))
 				require.Equal(t, "1", req.Header.Get(AIRoutingInternalHeader))
+				if account.IsHeaderOverrideEligible() {
+					require.Equal(t, []string{"17"}, req.Header["x-source-key"])
+				} else {
+					require.NotContains(t, req.Header, "x-source-key")
+				}
 				data, err := io.ReadAll(req.Body)
 				require.NoError(t, err)
 				require.NotContains(t, string(data), `"tools"`)
@@ -73,7 +80,8 @@ func TestAIRoutingDeciderNativeAndGeneric(t *testing.T) {
 				}
 				return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(tc.response))}, nil
 			})
-			r, err := decider.Decide(context.Background(), policy, "admin test task", aiTestDecisionCandidates(), "sub2api.invalid")
+			ctx := WithHeaderOverrideRequestScope(t.Context(), 13, 17, nil)
+			r, err := decider.Decide(ctx, policy, "admin test task", aiTestDecisionCandidates(), "sub2api.invalid")
 			require.NoError(t, err)
 			require.Equal(t, "b", r.CandidateID)
 			require.Equal(t, 12, r.InputTokens)

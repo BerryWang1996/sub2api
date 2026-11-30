@@ -54,6 +54,7 @@ func TestModelQuotaAntigravityUsesSharedCache(t *testing.T) {
 
 func TestModelQuotaAntigravityTimeoutStillFillsCache(t *testing.T) {
 	const model = "claude-opus-4-6-thinking"
+	const usedPercent = 98.75
 	started := make(chan struct{}, 2)
 	finish := make(chan struct{}, 1)
 	fetcher := &modelQuotaAntigravityFetcherStub{fetch: func(ctx context.Context, _ *Account) (*QuotaResult, error) {
@@ -63,7 +64,7 @@ func TestModelQuotaAntigravityTimeoutStillFillsCache(t *testing.T) {
 			return nil, ctx.Err()
 		case <-finish:
 			return &QuotaResult{UsageInfo: &UsageInfo{AntigravityQuota: map[string]*AntigravityModelQuota{
-				model: {Utilization: 100},
+				model: {Utilization: usedPercent},
 			}}}, nil
 		}
 	}}
@@ -91,10 +92,10 @@ func TestModelQuotaAntigravityTimeoutStillFillsCache(t *testing.T) {
 	finish <- struct{}{}
 	result := gateway.readModelQuotaAntigravity(t.Context(), []*Account{account})
 	require.NoError(t, result[account.ID].err)
-	require.Equal(t, 100, result[account.ID].usage.AntigravityQuota[model].Utilization)
+	require.Equal(t, usedPercent, result[account.ID].usage.AntigravityQuota[model].Utilization)
 	cached, ok := usage.cachedAntigravityUsage(account.ID, false)
 	require.True(t, ok)
-	require.Equal(t, 100, cached.AntigravityQuota[model].Utilization)
+	require.Equal(t, usedPercent, cached.AntigravityQuota[model].Utilization)
 	require.EqualValues(t, 1, fetcher.calls.Load(), "query timeout must not start a second probe")
 }
 

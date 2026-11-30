@@ -83,7 +83,16 @@ func (s *aiControlHTTP) Do(req *http.Request, proxy string, accountID int64, con
 }
 
 func TestAIRoutingResponsesControlNativeHTTP(t *testing.T) {
-	for _, operation := range []struct{ method, suffix string }{{"GET", ""}, {"GET", "input_items"}, {"DELETE", ""}, {"POST", "cancel"}} {
+	authenticated := WithHeaderOverrideRequestScope(t.Context(), 13, 17, nil)
+	for _, operation := range []struct {
+		method, suffix, sourceKey string
+		ctx                       context.Context
+	}{
+		{"GET", "", "", t.Context()}, // Background polling has no inbound identity.
+		{"GET", "input_items", "17", authenticated},
+		{"DELETE", "", "17", authenticated},
+		{"POST", "cancel", "17", authenticated},
+	} {
 		t.Run(operation.method+"/"+operation.suffix, func(t *testing.T) {
 			var calls atomic.Int64
 			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
@@ -96,6 +105,7 @@ func TestAIRoutingResponsesControlNativeHTTP(t *testing.T) {
 				require.Equal(t, want, req.URL.Path)
 				require.Equal(t, "2", req.URL.Query().Get("limit"))
 				require.Equal(t, "Bearer synthetic-api-key", req.Header.Get("Authorization"))
+				require.Equal(t, operation.sourceKey, req.Header.Get("X-Source-Key"))
 				if operation.method == "POST" {
 					body, err := io.ReadAll(req.Body)
 					require.NoError(t, err)
@@ -116,7 +126,9 @@ func TestAIRoutingResponsesControlNativeHTTP(t *testing.T) {
 			}}
 			gateway := &OpenAIGatewayService{cfg: cfg, httpUpstream: upstream}
 			account := &Account{ID: 7, Platform: PlatformOpenAI, Type: AccountTypeAPIKey, Credentials: map[string]any{"base_url": server.URL, "api_key": "synthetic-api-key"}}
-			resp, err := gateway.ForwardAIRoutingResponsesControl(t.Context(), account, "gpt-4o", operation.method, "resp_A", operation.suffix, "limit=2")
+			account.Credentials[credKeyHeaderOverrideEnabled] = true
+			account.Credentials[credKeyHeaderOverrides] = map[string]any{"X-Source-Key": "{{api_key_id}}"}
+			resp, err := gateway.ForwardAIRoutingResponsesControl(operation.ctx, account, "gpt-4o", operation.method, "resp_A", operation.suffix, "limit=2")
 			require.NoError(t, err)
 			require.NoError(t, resp.Body.Close())
 			require.Equal(t, http.StatusNotImplemented, resp.StatusCode, "custom-provider errors remain visible without retry or capability claims")
