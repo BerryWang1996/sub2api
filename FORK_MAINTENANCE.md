@@ -1,6 +1,6 @@
 # BerryWang1996 fork：维护与镜像发布
 
-本次发布目标为 **v0.2.26-barry.8**，以上游稳定标签 v0.2.26（9494105c7）和 fork v0.2.24-barry.7 为合并基线。管理员测试 Antigravity OAuth 账号时，模型列表按该账号的上游目录和模型映射生成。保留跨厂商、Composite、AI 路由、可选最终转发模型响应头及[模型列表额度查询](docs/model-quota.zh-CN.md)。软件发版须通过完整检查与不可变镜像核验；服务器更新和生产验收单独授权和记录。下文 v0.2.19-barry.3 的说明为历史背景。
+本次发布目标为 **v0.2.26-barry.7**，以上游稳定标签 v0.2.26（9494105c7）和 fork v0.2.24-barry.7 为合并基线。管理员测试 Antigravity OAuth 账号时，模型列表按该账号的上游目录和模型映射生成。保留跨厂商、Composite、AI 路由、可选最终转发模型响应头及[模型列表额度查询](docs/model-quota.zh-CN.md)。软件发版须通过完整检查与不可变镜像核验；服务器更新和生产验收单独授权和记录。下文 v0.2.19-barry.3 的说明为历史背景。
 
 维护仓库：<https://github.com/BerryWang1996/sub2api>
 
@@ -73,6 +73,8 @@ scripts/fork-sync.sh
 
 版本唯一来源为 `backend/cmd/server/VERSION`，格式为 **`vMAJOR.MINOR.PATCH-barry.N`**。前三段表示上游基线，`barry.N` 表示 fork 的连续发布迭代号。上游基线升级时继续递增后缀，例如从 `v0.2.21-barry.5` 到 `v0.2.23-barry.6`。一次迭代中的编辑、构建和测试共用一个版本，不复用已发布标签。
 
+本次仅升级官方基线，沿用已发布定制的后缀 `barry.7`。新版本的完整标签为 `v0.2.26-barry.7`，旧版本的完整标签为 `v0.2.24-barry.7`。
+
 历史记录（v0.2.19）：当时发布候选是 **`v0.2.19-barry.3`**，五入口 AI 路由前台请求已完成本地验收，后台功能不开放。2026-11-06 用户已授权提交/push 及发布此镜像；以实际 Fork image 成功结果和不可变 digest 确认发布完成，生产升级仍须另行确认。`v0.2.19-barry.2` 已于 2026-11-05 发布及升级生产，历史证据见 `artifacts/PROJECT_LOCATION.md`；本轮只读核实生产并准备方案。旧的 `barry-YYYYMMDD.N` 镜像和带 commit SHA 的程序版本只作为历史标识保留，不重发旧标签。
 
 源码构建、嵌入程序版本、镜像发布标签与页面显示使用同一版本。发布输入必须与 VERSION 完全一致；`sha-<完整提交 SHA>` 仍作为源码定位标签。更新检查按 fork 渠道读取版本元数据，保留旧格式识别，按上游基线和迭代号比较。fork 页面提供 GHCR 镜像入口，应用内二进制更新和回退被禁用。若只有 GHCR 镜像而没有 GitHub Release 元数据，页面明确提示检查不可用，不能据此断言已是最新；实际发布版本与 digest 以 Fork image 摘要及包页面为准。
@@ -82,7 +84,7 @@ scripts/fork-sync.sh
 在 **Actions → Fork image → Run workflow**：
 
 - **仅验证**：可选择功能／同步分支，`publish=false`。
-- **发布镜像**：必须选择 `main`，`publish=true`，输入与 VERSION 一致且未使用过的标签，本次为 `v0.2.26-barry.8`；同时填写 `expected_sha` 为已审查通过的完整 40 位源码提交。工作流在构建和 registry 操作前确认实际 checkout 一致，不因 main 推进而发布另一提交；不覆盖已有版本。
+- **发布镜像**：必须选择 `main`，`publish=true`，输入与 VERSION 一致且未使用过的标签，本次为 `v0.2.26-barry.7`；同时填写 `expected_sha` 为已审查通过的完整 40 位源码提交。工作流在构建和 registry 操作前确认实际 checkout 一致，不因 main 推进而发布另一提交；不覆盖已有版本。
 
 发布前强制执行：
 
@@ -102,7 +104,7 @@ scripts/fork-sync.sh
 镜像地址：
 
 ```text
-ghcr.io/berrywang1996/sub2api:v0.2.26-barry.8
+ghcr.io/berrywang1996/sub2api:v0.2.26-barry.7
 ghcr.io/berrywang1996/sub2api:sha-<完整源代码提交SHA>
 ```
 
