@@ -74,6 +74,7 @@ func setupSyncUpstreamModelsRouter(adminSvc service.AdminService, upstream servi
 		nil,
 	)
 	handler := NewAccountHandler(adminSvc, nil, nil, nil, nil, nil, nil, nil, accountTestSvc, nil, nil, nil, nil, nil)
+	router.GET("/api/v1/admin/accounts/:id/models", handler.GetAvailableModels)
 	router.POST("/api/v1/admin/accounts/:id/models/sync-upstream", handler.SyncUpstreamModels)
 	router.POST("/api/v1/admin/accounts/models/sync-upstream-preview", handler.SyncUpstreamModelsPreview)
 	return router
@@ -293,6 +294,34 @@ func TestAccountHandlerGetAvailableModels_OpenAISparkShadowReturnsMappingModels(
 	require.ElementsMatch(t, []string{
 		"gpt-5.3-codex-spark",
 	}, ids, "影子可用模型由 model_mapping 派生（非写死）")
+}
+
+func TestAccountHandlerGetAvailableModels_GeminiAPIKey(t *testing.T) {
+	svc := &availableModelsAdminService{account: service.Account{
+		ID: 45, Platform: service.PlatformGemini, Type: service.AccountTypeAPIKey,
+		Credentials: map[string]any{"api_key": "test-key"},
+	}}
+	upstream := &syncUpstreamHTTPUpstream{responses: []*http.Response{
+		{StatusCode: 200, Body: io.NopCloser(strings.NewReader(`{"models":[{"name":"models/new-model","supportedGenerationMethods":["generateContent"]}]}`))},
+		{StatusCode: 200, Body: io.NopCloser(strings.NewReader(`{"models":[]}`))},
+		{StatusCode: 403, Body: io.NopCloser(strings.NewReader("private upstream details"))},
+	}}
+	router := setupSyncUpstreamModelsRouter(svc, upstream)
+	getModels := func() *httptest.ResponseRecorder {
+		rec := httptest.NewRecorder()
+		router.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/v1/admin/accounts/45/models", nil))
+		return rec
+	}
+	live := getModels()
+	require.Equal(t, http.StatusOK, live.Code)
+	require.Contains(t, live.Body.String(), `"id":"new-model"`)
+	empty := getModels()
+	require.Equal(t, http.StatusOK, empty.Code)
+	require.Contains(t, empty.Body.String(), `"data":[]`)
+	denied := getModels()
+	require.Equal(t, http.StatusBadGateway, denied.Code)
+	require.Contains(t, denied.Body.String(), "403")
+	require.NotContains(t, denied.Body.String(), "private upstream details")
 }
 
 func TestAccountHandlerGetAvailableModels_GeminiGoogleOneUsesCurrentTextCatalog(t *testing.T) {

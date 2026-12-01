@@ -2878,7 +2878,22 @@ func (h *AccountHandler) respondAvailableModels(c *gin.Context, account *service
 			return
 		}
 
-		// For API Key accounts: return models based on model_mapping
+		if account.Type == service.AccountTypeAPIKey {
+			models, err := h.accountTestService.FetchGeminiAPIKeyTestModels(c.Request.Context(), account)
+			if err != nil {
+				message := "Unable to load models for this Gemini API key"
+				var syncErr *service.UpstreamModelSyncError
+				if errors.As(err, &syncErr) {
+					message = syncErr.SafeMessage()
+				}
+				response.Error(c, http.StatusBadGateway, message)
+				return
+			}
+			response.Success(c, models)
+			return
+		}
+
+		// Vertex accounts retain their configured choices or the local default list.
 		mapping := account.GetModelMapping()
 		if len(mapping) == 0 {
 			response.Success(c, geminicli.DefaultModels)
