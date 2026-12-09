@@ -34,7 +34,7 @@ func TestAIResponsesChatFallbackRequiresRealTerminalAndPreservesUsage(t *testing
 			c, rec := newAntigravityCompatContext(http.MethodPost, "/v1/responses", []byte(`{"stream":true}`))
 			c.Request = c.Request.WithContext(WithAIRoutingExecutionRequirements(c.Request.Context(), AIRoutingExecutionRequirements{Endpoint: CompositeRouteEndpointResponses}))
 			resp := &http.Response{StatusCode: 200, Header: http.Header{"Content-Type": []string{"text/event-stream"}}, Body: io.NopCloser(strings.NewReader(tt.frames))}
-			result, err := s.streamChatCompletionsAsResponses(c, resp, "model", nil, nil, false, nil, "model", "model", nil, nil, time.Now())
+			result, err := s.streamChatCompletionsAsResponses(c, resp, nil, "model", nil, nil, false, nil, "model", "model", nil, nil, time.Now())
 			require.NotNil(t, result)
 			require.Equal(t, 9, result.Usage.InputTokens)
 			require.Equal(t, 3, result.Usage.OutputTokens)
@@ -61,7 +61,7 @@ func TestAIResponsesChatFallbackCancellationAndOrdinaryEOF(t *testing.T) {
 		}
 		resp := &http.Response{StatusCode: 200, Header: http.Header{"Content-Type": []string{"text/event-stream"}}, Body: io.NopCloser(strings.NewReader("data: {\"choices\":[{\"index\":0,\"delta\":{\"content\":\"partial\"},\"finish_reason\":null}]}\n\n"))}
 		s := &OpenAIGatewayService{cfg: &config.Config{Gateway: config.GatewayConfig{MaxLineSize: 1 << 20}}}
-		_, err := s.streamChatCompletionsAsResponses(c, resp, "model", nil, nil, false, nil, "model", "model", nil, nil, time.Now())
+		_, err := s.streamChatCompletionsAsResponses(c, resp, nil, "model", nil, nil, false, nil, "model", "model", nil, nil, time.Now())
 		if strict {
 			require.Error(t, err)
 			require.Empty(t, rec.Body.String())
@@ -83,7 +83,7 @@ func TestAIMessagesChatFallbackRequiresActualFinish(t *testing.T) {
 		frames += "data: {\"choices\":[],\"usage\":{\"prompt_tokens\":9,\"completion_tokens\":3}}\n\n"
 		resp := &http.Response{StatusCode: 200, Header: http.Header{"Content-Type": []string{"text/event-stream"}}, Body: io.NopCloser(strings.NewReader(frames))}
 		s := &OpenAIGatewayService{cfg: &config.Config{Gateway: config.GatewayConfig{MaxLineSize: 1 << 20}}}
-		result, err := s.streamChatCompletionsAsAnthropic(c, resp, "model", "model", "model", nil, nil, time.Now())
+		result, err := s.streamChatCompletionsAsAnthropic(c, resp, nil, "model", "model", "model", nil, nil, time.Now())
 		require.NotNil(t, result)
 		require.Equal(t, 9, result.Usage.InputTokens)
 		require.Equal(t, 3, result.Usage.OutputTokens)

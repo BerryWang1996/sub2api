@@ -4,6 +4,7 @@ package service
 
 import (
 	"context"
+	"crypto/sha256"
 	"errors"
 	"sync/atomic"
 	"testing"
@@ -93,7 +94,7 @@ func TestModelQuotaAntigravityTimeoutStillFillsCache(t *testing.T) {
 	result := gateway.readModelQuotaAntigravity(t.Context(), []*Account{account})
 	require.NoError(t, result[account.ID].err)
 	require.Equal(t, usedPercent, result[account.ID].usage.AntigravityQuota[model].Utilization)
-	cached, ok := usage.cachedAntigravityUsage(account.ID, false)
+	cached, ok := usage.cachedAntigravityUsage(account.ID, sha256.Sum256([]byte(account.GetCredential("access_token"))), false)
 	require.True(t, ok)
 	require.Equal(t, usedPercent, cached.AntigravityQuota[model].Utilization)
 	require.EqualValues(t, 1, fetcher.calls.Load(), "query timeout must not start a second probe")

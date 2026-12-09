@@ -119,6 +119,7 @@ func ProvideGatewayHandler(
 	aiStore service.AIRoutingStore,
 	aiBackground *service.AIRoutingResponsesBackgroundService,
 	accountUsageService *service.AccountUsageService,
+	openAIHandler *OpenAIGatewayHandler,
 ) *GatewayHandler {
 	gatewayService.SetModelQuotaAccountUsage(accountUsageService)
 	h := NewGatewayHandler(gatewayService, openAIGatewayService, geminiCompatService, antigravityGatewayService,
@@ -128,6 +129,7 @@ func ProvideGatewayHandler(
 	h.geminiCachedContentService = geminiCachedContentService
 	h.SetAIRouting(aiPolicies, aiDecider, aiStore)
 	h.aiBackground = aiBackground
+	h.openAIHandler = openAIHandler
 	return h
 }
 

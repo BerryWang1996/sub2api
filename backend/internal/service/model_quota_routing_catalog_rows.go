@@ -139,6 +139,8 @@ func GatewayDefaultModelIDs(platform string) []string {
 		return DefaultOpenCodeGoModelIDs()
 	case PlatformTypeSafe:
 		return []string{"jev-latest"}
+	case PlatformOllamaCloud:
+		return DefaultOllamaCloudModelIDs()
 	case PlatformComposite:
 		ids := make([]string, 0)
 		seen := make(map[string]struct{})
