@@ -87,6 +87,19 @@ func WithCompositeRouteDecision(ctx context.Context, decision CompositeRouteDeci
 	if ctx == nil || !decision.Matched {
 		return ctx
 	}
+	if isCompositePoolDecision(decision) {
+		// pool 决策：只携带候选集合与公开模型/来源，不写 ResolvedTargetPlatform /
+		// ResolvedUpstreamModel / CompositeRouteScope——最终平台由 selector 选定，
+		// 选号/重试期间不得被单一账号平台覆盖，池请求也不改写 body 模型或 sticky key。
+		ctx = WithCompositeCandidatePlatforms(ctx, decision.CandidatePlatforms)
+		if model := strings.TrimSpace(decision.PublicModel); model != "" {
+			ctx = context.WithValue(ctx, ctxkey.RequestedPublicModel, model)
+		}
+		if source := strings.TrimSpace(decision.Source); source != "" {
+			ctx = context.WithValue(ctx, ctxkey.CompositeRouteSource, source)
+		}
+		return withCompositeRequiredClaimStrength(ctx, decision.RequiredClaimStrength)
+	}
 	scope := CompositeRouteScope{SourceGroupID: decision.GroupID, TargetPlatform: decision.TargetPlatform, PublicModel: decision.PublicModel}
 	scope.AICandidateID = decision.AICandidateID
 	scope.BoundAccountID = decision.BoundAccountID
@@ -103,19 +116,6 @@ func WithCompositeRouteDecision(ctx context.Context, decision CompositeRouteDeci
 		scope.TargetAccountID = *decision.TargetAccountID
 	}
 	ctx = context.WithValue(ctx, compositeRouteScopeContextKey{}, scope)
-	if isCompositePoolDecision(decision) {
-		// pool 决策：只携带候选集合与公开模型/来源，不写 ResolvedTargetPlatform /
-		// ResolvedUpstreamModel——最终平台由 selector 选定，选号/重试期间不得被
-		// 单一账号平台覆盖，池请求也不改写 body 模型。
-		ctx = WithCompositeCandidatePlatforms(ctx, decision.CandidatePlatforms)
-		if model := strings.TrimSpace(decision.PublicModel); model != "" {
-			ctx = context.WithValue(ctx, ctxkey.RequestedPublicModel, model)
-		}
-		if source := strings.TrimSpace(decision.Source); source != "" {
-			ctx = context.WithValue(ctx, ctxkey.CompositeRouteSource, source)
-		}
-		return withCompositeRequiredClaimStrength(ctx, decision.RequiredClaimStrength)
-	}
 	ctx = WithResolvedTargetPlatform(ctx, decision.TargetPlatform)
 	if model := strings.TrimSpace(decision.UpstreamModel); model != "" {
 		ctx = context.WithValue(ctx, ctxkey.ResolvedUpstreamModel, model)

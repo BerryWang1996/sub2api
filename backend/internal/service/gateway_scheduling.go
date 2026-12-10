@@ -155,7 +155,9 @@ func (s *GatewayService) SelectAccountWithLoadAwareness(ctx context.Context, gro
 			return nil, ErrNoAvailableAccounts
 		}
 		ctx = WithCompositeRouteDecision(ctx, decision)
-		requestedModel = decision.UpstreamModel
+		if decision.UpstreamModel != "" {
+			requestedModel = decision.UpstreamModel
+		}
 	}
 	if err := ValidateCompositeRouteScope(ctx, s.groupRepo, s.accountRepo); err != nil {
 		return nil, err

@@ -1697,7 +1697,7 @@ func (s *GatewayService) resolveCompositeModelOwnership(ctx context.Context, gro
 	}
 	ownership := compositeOwnershipFromAccounts(accounts, model)
 	if s.modelsListCache != nil {
-		s.modelsListCache.Set(cacheKey, ownership, s.modelsListCacheTTL)
+		s.modelsListCache.Set(cacheKey, cloneCompositeModelOwnership(ownership), s.modelsListCacheTTL)
 	}
 	return ownership, nil
 }
