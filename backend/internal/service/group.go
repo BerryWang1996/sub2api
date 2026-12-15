@@ -143,6 +143,7 @@ type Group struct {
 	AccountCount            int64
 	ActiveAccountCount      int64
 	RateLimitedAccountCount int64
+	CompositeRouteCount     int64
 }
 
 // IsGroupBindableInSimpleMode is the shared policy for groups that may be

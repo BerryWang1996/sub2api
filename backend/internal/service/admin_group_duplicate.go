@@ -93,6 +93,73 @@ func cloneGroupMessagesDispatchModelConfig(value OpenAIMessagesDispatchModelConf
 	return cloned
 }
 
+func cloneGroupModelPricing(value []ChannelModelPricing) []ChannelModelPricing {
+	if value == nil {
+		return nil
+	}
+	cloned := make([]ChannelModelPricing, len(value))
+	for i, item := range value {
+		itemCopy := item
+		itemCopy.ID = 0
+		itemCopy.ChannelID = 0
+		itemCopy.CreatedAt = time.Time{}
+		itemCopy.UpdatedAt = time.Time{}
+		if item.Models != nil {
+			itemCopy.Models = append([]string(nil), item.Models...)
+		}
+		itemCopy.InputPrice = cloneGroupValuePointer(item.InputPrice)
+		itemCopy.OutputPrice = cloneGroupValuePointer(item.OutputPrice)
+		itemCopy.CacheWritePrice = cloneGroupValuePointer(item.CacheWritePrice)
+		itemCopy.CacheWrite1hPrice = cloneGroupValuePointer(item.CacheWrite1hPrice)
+		itemCopy.CacheWrite12hPrice = cloneGroupValuePointer(item.CacheWrite12hPrice)
+		itemCopy.CacheReadPrice = cloneGroupValuePointer(item.CacheReadPrice)
+		itemCopy.FastMultiplier = cloneGroupValuePointer(item.FastMultiplier)
+		itemCopy.FlexMultiplier = cloneGroupValuePointer(item.FlexMultiplier)
+		itemCopy.UltrafastMultiplier = cloneGroupValuePointer(item.UltrafastMultiplier)
+		if item.ReasoningEffortMultipliers != nil {
+			itemCopy.ReasoningEffortMultipliers = make(map[string]float64, len(item.ReasoningEffortMultipliers))
+			for effort, multiplier := range item.ReasoningEffortMultipliers {
+				itemCopy.ReasoningEffortMultipliers[effort] = multiplier
+			}
+		}
+		itemCopy.ImageInputPrice = cloneGroupValuePointer(item.ImageInputPrice)
+		itemCopy.ImageOutputPrice = cloneGroupValuePointer(item.ImageOutputPrice)
+		itemCopy.PerRequestPrice = cloneGroupValuePointer(item.PerRequestPrice)
+		if item.Intervals != nil {
+			itemCopy.Intervals = make([]PricingInterval, len(item.Intervals))
+			for j, interval := range item.Intervals {
+				intervalCopy := interval
+				intervalCopy.ID = 0
+				intervalCopy.PricingID = 0
+				intervalCopy.CreatedAt = time.Time{}
+				intervalCopy.UpdatedAt = time.Time{}
+				intervalCopy.MaxTokens = cloneGroupValuePointer(interval.MaxTokens)
+				intervalCopy.InputPrice = cloneGroupValuePointer(interval.InputPrice)
+				intervalCopy.OutputPrice = cloneGroupValuePointer(interval.OutputPrice)
+				intervalCopy.CacheWritePrice = cloneGroupValuePointer(interval.CacheWritePrice)
+				intervalCopy.CacheWrite1hPrice = cloneGroupValuePointer(interval.CacheWrite1hPrice)
+				intervalCopy.CacheWrite12hPrice = cloneGroupValuePointer(interval.CacheWrite12hPrice)
+				intervalCopy.CacheReadPrice = cloneGroupValuePointer(interval.CacheReadPrice)
+				intervalCopy.InputMultiplier = cloneGroupValuePointer(interval.InputMultiplier)
+				intervalCopy.OutputMultiplier = cloneGroupValuePointer(interval.OutputMultiplier)
+				intervalCopy.CacheWriteMultiplier = cloneGroupValuePointer(interval.CacheWriteMultiplier)
+				intervalCopy.CacheReadMultiplier = cloneGroupValuePointer(interval.CacheReadMultiplier)
+				intervalCopy.PerRequestPrice = cloneGroupValuePointer(interval.PerRequestPrice)
+				itemCopy.Intervals[j] = intervalCopy
+			}
+		}
+		if item.TimePricing != nil {
+			tpCopy := *item.TimePricing
+			if item.TimePricing.Periods != nil {
+				tpCopy.Periods = append([]ChannelTimePricingPeriod(nil), item.TimePricing.Periods...)
+			}
+			itemCopy.TimePricing = &tpCopy
+		}
+		cloned[i] = itemCopy
+	}
+	return cloned
+}
+
 func cloneGroupForDuplicate(source *Group, operationID string) *Group {
 	return &Group{
 		Name:                            duplicateGroupName(source.Name, 1),
@@ -137,6 +204,8 @@ func cloneGroupForDuplicate(source *Group, operationID string) *Group {
 		AudioRealtimePricePerMin:        cloneGroupValuePointer(source.AudioRealtimePricePerMin),
 		AudioTTSPricePerMillionChars:    cloneGroupValuePointer(source.AudioTTSPricePerMillionChars),
 		AudioSTTPricePerHour:            cloneGroupValuePointer(source.AudioSTTPricePerHour),
+		LongContextPricingEnabled:       source.LongContextPricingEnabled,
+		ModelPricing:                    cloneGroupModelPricing(source.ModelPricing),
 		ClaudeCodeOnly:                  source.ClaudeCodeOnly,
 		FallbackGroupID:                 cloneGroupValuePointer(source.FallbackGroupID),
 		FallbackGroupIDOnInvalidRequest: cloneGroupValuePointer(source.FallbackGroupIDOnInvalidRequest),

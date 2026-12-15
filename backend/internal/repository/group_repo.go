@@ -233,6 +233,51 @@ func (r *groupRepository) CreateFromSource(ctx context.Context, groupIn *service
 		if err != nil {
 			return err
 		}
+	} else if groupIn.Platform == service.PlatformComposite {
+		routeResult, err := txClient.ExecContext(
+			ctx,
+			`INSERT INTO composite_model_routes (
+				group_id,
+				target_group_id,
+				target_account_id,
+				public_model,
+				match_type,
+				target_platform,
+				upstream_model,
+				endpoint,
+				priority,
+				enabled,
+				notes,
+				created_at,
+				updated_at
+			)
+			SELECT
+				$2,
+				r.target_group_id,
+				r.target_account_id,
+				r.public_model,
+				r.match_type,
+				r.target_platform,
+				r.upstream_model,
+				r.endpoint,
+				r.priority,
+				r.enabled,
+				r.notes,
+				NOW(),
+				NOW()
+			FROM composite_model_routes r
+			WHERE r.group_id = $1
+			  AND r.deleted_at IS NULL
+			ORDER BY r.priority ASC, r.id ASC`,
+			sourceGroupID,
+			groupIn.ID,
+		)
+		if err != nil {
+			return err
+		}
+		if routeCount, countErr := routeResult.RowsAffected(); countErr == nil {
+			groupIn.CompositeRouteCount = routeCount
+		}
 	}
 	result, err := txClient.ExecContext(
 		ctx,
@@ -278,6 +323,11 @@ func (r *groupRepository) GetByID(ctx context.Context, id int64) (*service.Group
 		out.AccountCount = c.Total
 		out.ActiveAccountCount = c.Active
 		out.RateLimitedAccountCount = c.RateLimited
+	}
+	if out.Platform == service.PlatformComposite && !out.AIRouting {
+		if routeCounts, routeErr := r.loadCompositeRouteCounts(ctx, []int64{out.ID}); routeErr == nil {
+			out.CompositeRouteCount = routeCounts[out.ID]
+		}
 	}
 	return out, nil
 }
@@ -1046,6 +1096,43 @@ const (
 					a.temp_unschedulable_until > NOW()
 				)`
 )
+
+func (r *groupRepository) loadCompositeRouteCounts(ctx context.Context, groupIDs []int64) (counts map[int64]int64, err error) {
+	counts = make(map[int64]int64, len(groupIDs))
+	if len(groupIDs) == 0 || r.sql == nil {
+		return counts, nil
+	}
+	rows, err := r.sql.QueryContext(
+		ctx,
+		`SELECT group_id, COUNT(*)
+		 FROM composite_model_routes
+		 WHERE group_id = ANY($1)
+		   AND deleted_at IS NULL
+		 GROUP BY group_id`,
+		pq.Array(groupIDs),
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer func() {
+		if closeErr := rows.Close(); closeErr != nil && err == nil {
+			err = closeErr
+			counts = nil
+		}
+	}()
+	for rows.Next() {
+		var groupID int64
+		var count int64
+		if err := rows.Scan(&groupID, &count); err != nil {
+			return nil, err
+		}
+		counts[groupID] = count
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return counts, nil
+}
 
 func (r *groupRepository) loadAccountCounts(ctx context.Context, groupIDs []int64) (counts map[int64]groupAccountCounts, err error) {
 	counts = make(map[int64]groupAccountCounts, len(groupIDs))

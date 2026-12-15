@@ -10,6 +10,8 @@ const {
   listGroups,
   duplicateGroup,
   updateGroup,
+  listCompositeRoutes,
+  createCompositeRoute,
   getModelAllowlistCandidates,
   getUsageSummary,
   getCapacitySummary,
@@ -20,6 +22,8 @@ const {
   listGroups: vi.fn(),
   duplicateGroup: vi.fn(),
   updateGroup: vi.fn(),
+  listCompositeRoutes: vi.fn(),
+  createCompositeRoute: vi.fn(),
   getModelAllowlistCandidates: vi.fn(),
   getUsageSummary: vi.fn(),
   getCapacitySummary: vi.fn(),
@@ -35,6 +39,11 @@ vi.mock('@/api/admin', () => ({
     groups: {
       list: listGroups,
       duplicate: duplicateGroup,
+      listCompositeRoutes,
+      createCompositeRoute,
+      updateCompositeRoute: vi.fn(),
+      deleteCompositeRoute: vi.fn(),
+      previewCompositeRoute: vi.fn(),
       getModelAllowlistCandidates,
       getUsageSummary,
       getCapacitySummary,
@@ -185,6 +194,8 @@ describe('GroupsView duplicate action', () => {
       listGroups,
       duplicateGroup,
       updateGroup,
+      listCompositeRoutes,
+      createCompositeRoute,
       getModelAllowlistCandidates,
       getUsageSummary,
       getCapacitySummary,
@@ -194,6 +205,8 @@ describe('GroupsView duplicate action', () => {
     ]) {
       fn.mockReset()
     }
+    listCompositeRoutes.mockResolvedValue([])
+    createCompositeRoute.mockResolvedValue({})
 
     listGroups.mockResolvedValue({
       items: [sourceGroup],
@@ -229,6 +242,103 @@ describe('GroupsView duplicate action', () => {
     expect(duplicateGroup).toHaveBeenCalledWith(42)
     expect(showSuccess).toHaveBeenCalledWith('admin.groups.duplicateSuccess')
     expect(listGroups).toHaveBeenCalledTimes(2)
+    wrapper.unmount()
+  })
+
+  it('reports full mix group copy summary including routes and accounts for composite groups', async () => {
+    const mixGroup: AdminGroup = {
+      ...sourceGroup,
+      id: 88,
+      name: 'Mix Hub',
+      platform: 'composite',
+      ai_routing: false
+    }
+    listGroups.mockResolvedValue({
+      items: [mixGroup],
+      total: 1,
+      page: 1,
+      page_size: 20,
+      pages: 1
+    })
+    duplicateGroup.mockResolvedValueOnce({
+      ...mixGroup,
+      id: 89,
+      name: 'Mix Hub (Copy)',
+      status: 'inactive',
+      account_count: 3,
+      composite_route_count: 5
+    })
+    const wrapper = mountView()
+    await flushPromises()
+
+    await wrapper.get('[data-testid="group-duplicate"]').trigger('click')
+    await flushPromises()
+
+    expect(duplicateGroup).toHaveBeenCalledWith(88)
+    expect(showSuccess).toHaveBeenCalledWith('admin.groups.duplicateCompositeSuccess')
+    wrapper.unmount()
+  })
+
+  it('deep-clones a saved composite route into the new-route form including explicit destination', async () => {
+    const mixGroup: AdminGroup = {
+      ...sourceGroup,
+      id: 90,
+      name: 'Mix Routes',
+      platform: 'composite',
+      ai_routing: false
+    }
+    listGroups.mockResolvedValue({
+      items: [mixGroup],
+      total: 1,
+      page: 1,
+      page_size: 20,
+      pages: 1
+    })
+    listCompositeRoutes.mockResolvedValue([
+      {
+        id: 701,
+        group_id: 90,
+        public_model: 'gpt-custom',
+        match_type: 'exact',
+        target_platform: 'openai',
+        target_group_id: 12,
+        target_account_id: null,
+        upstream_model: 'gpt-6.3-astra',
+        endpoint: 'responses',
+        priority: 15,
+        enabled: true,
+        notes: 'pinned group route',
+        created_at: '2026-12-01T00:00:00Z',
+        updated_at: '2026-12-01T00:00:00Z'
+      }
+    ])
+    const wrapper = mountView()
+    await flushPromises()
+
+    await wrapper.get('[data-testid="group-composite-routes"]').trigger('click')
+    await flushPromises()
+    await wrapper.get('[data-testid="composite-route-clone"]').trigger('click')
+    await flushPromises()
+
+    expect(showSuccess).toHaveBeenCalledWith('admin.groups.compositeRoutes.routeCloned')
+    await wrapper.get('form').trigger('submit.prevent')
+    await flushPromises()
+
+    expect(createCompositeRoute).toHaveBeenCalledWith(
+      90,
+      expect.objectContaining({
+        public_model: 'gpt-custom',
+        match_type: 'exact',
+        target_platform: 'openai',
+        target_group_id: 12,
+        target_account_id: null,
+        upstream_model: 'gpt-6.3-astra',
+        endpoint: 'responses',
+        priority: 15,
+        enabled: true,
+        notes: 'pinned group route'
+      })
+    )
     wrapper.unmount()
   })
 

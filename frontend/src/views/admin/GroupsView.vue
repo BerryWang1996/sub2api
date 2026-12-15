@@ -3926,6 +3926,15 @@
                       <div class="flex justify-end gap-1">
                         <button
                           type="button"
+                          data-testid="composite-route-clone"
+                          class="rounded p-1.5 text-gray-500 hover:bg-gray-100 hover:text-cyan-600 dark:hover:bg-dark-700 dark:hover:text-cyan-400"
+                          :title="t('admin.groups.compositeRoutes.cloneRoute')"
+                          @click="cloneCompositeRoute(route)"
+                        >
+                          <Icon name="copy" size="sm" />
+                        </button>
+                        <button
+                          type="button"
                           class="rounded p-1.5 text-gray-500 hover:bg-gray-100 hover:text-primary-600 dark:hover:bg-dark-700 dark:hover:text-primary-400"
                           :title="t('common.edit')"
                           @click="editCompositeRoute(route)"
@@ -6461,9 +6470,19 @@ const handleDuplicate = async (group: AdminGroup) => {
   duplicatingGroupIds.add(group.id);
   try {
     const duplicate = await adminAPI.groups.duplicate(group.id);
-    appStore.showSuccess(
-      t("admin.groups.duplicateSuccess", { name: duplicate.name }),
-    );
+    if (duplicate.platform === "composite" && !duplicate.ai_routing) {
+      appStore.showSuccess(
+        t("admin.groups.duplicateCompositeSuccess", {
+          name: duplicate.name,
+          routes: duplicate.composite_route_count ?? 0,
+          accounts: duplicate.account_count ?? 0,
+        }),
+      );
+    } else {
+      appStore.showSuccess(
+        t("admin.groups.duplicateSuccess", { name: duplicate.name }),
+      );
+    }
     await loadGroups();
   } catch (error: unknown) {
     appStore.showError(
@@ -6583,8 +6602,7 @@ const closeCompositeRoutesModal = () => {
   resetCompositeRouteForm();
 };
 
-const editCompositeRoute = (route: CompositeModelRoute) => {
-  compositeRouteEditingId.value = route.id;
+const populateCompositeRouteForm = (route: CompositeModelRoute) => {
   compositeRouteForm.public_model = route.public_model;
   compositeRouteForm.match_type = route.match_type;
   compositeRouteForm.target_platform = route.target_platform;
@@ -6594,6 +6612,17 @@ const editCompositeRoute = (route: CompositeModelRoute) => {
   compositeRouteForm.priority = route.priority || 100;
   compositeRouteForm.enabled = route.enabled;
   compositeRouteForm.notes = route.notes || "";
+};
+
+const editCompositeRoute = (route: CompositeModelRoute) => {
+  compositeRouteEditingId.value = route.id;
+  populateCompositeRouteForm(route);
+};
+
+const cloneCompositeRoute = (route: CompositeModelRoute) => {
+  compositeRouteEditingId.value = null;
+  populateCompositeRouteForm(route);
+  appStore.showSuccess(t("admin.groups.compositeRoutes.routeCloned"));
 };
 
 const saveCompositeRoute = async () => {

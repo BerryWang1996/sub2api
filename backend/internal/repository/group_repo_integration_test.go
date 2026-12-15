@@ -206,6 +206,127 @@ func (s *GroupRepoSuite) TestCreateFromSourcePreservesPriorityAndFiltersIneligib
 	s.Require().Equal(1, outboxCount)
 }
 
+func (s *GroupRepoSuite) TestCreateFromSource_CopiesCompositeModelRoutesAndDestinations() {
+	source := &service.Group{
+		Name:             "composite-duplicate-source",
+		Platform:         service.PlatformComposite,
+		RateMultiplier:   1.0,
+		Status:           service.StatusActive,
+		SubscriptionType: service.SubscriptionTypeStandard,
+	}
+	s.Require().NoError(s.repo.Create(s.ctx, source))
+
+	targetGroup := &service.Group{
+		Name:             "composite-target-openai-group",
+		Platform:         service.PlatformOpenAI,
+		RateMultiplier:   1.0,
+		Status:           service.StatusActive,
+		SubscriptionType: service.SubscriptionTypeStandard,
+	}
+	s.Require().NoError(s.repo.Create(s.ctx, targetGroup))
+
+	var targetAccountID int64
+	s.Require().NoError(scanSingleRow(
+		s.ctx,
+		s.tx,
+		"INSERT INTO accounts (name, platform, type) VALUES ($1, $2, $3) RETURNING id",
+		[]any{"composite-target-anthropic-account", service.PlatformAnthropic, service.AccountTypeAPIKey},
+		&targetAccountID,
+	))
+
+	// Insert 2 active routes (one targeting explicit group, one targeting explicit account + disabled)
+	// and 1 soft-deleted route that must NOT be copied.
+	_, err := s.tx.ExecContext(
+		s.ctx,
+		`INSERT INTO composite_model_routes (
+			group_id, target_group_id, target_account_id, public_model, match_type,
+			target_platform, upstream_model, endpoint, priority, enabled, notes, deleted_at
+		) VALUES
+			($1, $2, NULL, 'mix-gpt', 'exact', 'openai', 'gpt-6.3-astra', 'responses', 10, true, 'group pinned', NULL),
+			($1, NULL, $3, 'mix-claude-*', 'prefix', 'anthropic', '', 'messages', 20, false, 'account pinned', NULL),
+			($1, NULL, NULL, 'deleted-route', 'exact', 'openai', 'gpt-5', 'any', 30, true, 'soft deleted', NOW())`,
+		source.ID,
+		targetGroup.ID,
+		targetAccountID,
+	)
+	s.Require().NoError(err)
+
+	duplicate := &service.Group{
+		Name:                 "composite-duplicate-source (Copy)",
+		Platform:             service.PlatformComposite,
+		RateMultiplier:       source.RateMultiplier,
+		Status:               "inactive",
+		SubscriptionType:     source.SubscriptionType,
+		DuplicateOperationID: strings.Repeat("c", 64),
+	}
+	s.Require().NoError(s.repo.CreateFromSource(s.ctx, duplicate, source.ID))
+	s.Require().EqualValues(2, duplicate.CompositeRouteCount)
+
+	hydrated, err := s.repo.GetByID(s.ctx, duplicate.ID)
+	s.Require().NoError(err)
+	s.Require().EqualValues(2, hydrated.CompositeRouteCount)
+
+	rows, err := s.tx.QueryContext(
+		s.ctx,
+		`SELECT target_group_id, target_account_id, public_model, match_type, target_platform,
+		        upstream_model, endpoint, priority, enabled, COALESCE(notes, '')
+		 FROM composite_model_routes
+		 WHERE group_id = $1 AND deleted_at IS NULL
+		 ORDER BY priority ASC, id ASC`,
+		duplicate.ID,
+	)
+	s.Require().NoError(err)
+	defer func() { _ = rows.Close() }()
+
+	type routeRow struct {
+		targetGroupID   *int64
+		targetAccountID *int64
+		publicModel     string
+		matchType       string
+		targetPlatform  string
+		upstreamModel   string
+		endpoint        string
+		priority        int
+		enabled         bool
+		notes           string
+	}
+	var copied []routeRow
+	for rows.Next() {
+		var r routeRow
+		s.Require().NoError(rows.Scan(
+			&r.targetGroupID, &r.targetAccountID, &r.publicModel, &r.matchType, &r.targetPlatform,
+			&r.upstreamModel, &r.endpoint, &r.priority, &r.enabled, &r.notes,
+		))
+		copied = append(copied, r)
+	}
+	s.Require().NoError(rows.Err())
+	s.Require().Len(copied, 2, "must copy all active composite routes and skip soft-deleted routes")
+
+	s.Require().NotNil(copied[0].targetGroupID)
+	s.Require().Equal(targetGroup.ID, *copied[0].targetGroupID)
+	s.Require().Nil(copied[0].targetAccountID)
+	s.Require().Equal("mix-gpt", copied[0].publicModel)
+	s.Require().Equal("exact", copied[0].matchType)
+	s.Require().Equal("openai", copied[0].targetPlatform)
+	s.Require().Equal("gpt-6.3-astra", copied[0].upstreamModel)
+	s.Require().Equal("responses", copied[0].endpoint)
+	s.Require().Equal(10, copied[0].priority)
+	s.Require().True(copied[0].enabled)
+	s.Require().Equal("group pinned", copied[0].notes)
+
+	s.Require().Nil(copied[1].targetGroupID)
+	s.Require().NotNil(copied[1].targetAccountID)
+	s.Require().Equal(targetAccountID, *copied[1].targetAccountID)
+	s.Require().Equal("mix-claude-*", copied[1].publicModel)
+	s.Require().Equal("prefix", copied[1].matchType)
+	s.Require().Equal("anthropic", copied[1].targetPlatform)
+	s.Require().Equal("", copied[1].upstreamModel)
+	s.Require().Equal("messages", copied[1].endpoint)
+	s.Require().Equal(20, copied[1].priority)
+	s.Require().False(copied[1].enabled)
+	s.Require().Equal("account pinned", copied[1].notes)
+}
+
 func (s *GroupRepoSuite) TestGetByID_NotFound() {
 	_, err := s.repo.GetByID(s.ctx, 999999)
 	s.Require().Error(err, "expected error for non-existent ID")

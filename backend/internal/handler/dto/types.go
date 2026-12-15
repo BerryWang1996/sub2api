@@ -206,6 +206,7 @@ type AdminGroup struct {
 	AccountCount            int64          `json:"account_count,omitempty"`
 	ActiveAccountCount      int64          `json:"active_account_count,omitempty"`
 	RateLimitedAccountCount int64          `json:"rate_limited_account_count,omitempty"`
+	CompositeRouteCount     int64          `json:"composite_route_count,omitempty"`
 
 	// 分组排序
 	SortOrder int `json:"sort_order"`

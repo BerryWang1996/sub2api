@@ -62,6 +62,7 @@ func cloneGroupForDuplicateTest(group *Group) *Group {
 	cloned.SupportedModelScopes = append([]string(nil), group.SupportedModelScopes...)
 	cloned.MessagesDispatchModelConfig = cloneGroupMessagesDispatchModelConfig(group.MessagesDispatchModelConfig)
 	cloned.ModelAllowlist.Models = append([]string(nil), group.ModelAllowlist.Models...)
+	cloned.ModelPricing = cloneGroupModelPricing(group.ModelPricing)
 	cloned.AccountGroups = append([]AccountGroup(nil), group.AccountGroups...)
 	return &cloned
 }
@@ -156,6 +157,24 @@ func TestDuplicateGroupCopiesConfigurationDeeplyAndResetsRuntimeState(t *testing
 			VideoPriceFamilyGrokImagineVideo15: {VideoBillingResolution720P: 0.14},
 		},
 		WebSearchPricePerCall:           groupDuplicateTestPointer(0.005),
+		LongContextPricingEnabled:       true,
+		ModelPricing: []ChannelModelPricing{{
+			Platform:                   PlatformOpenAI,
+			Models:                     []string{"gpt-6.3-astra"},
+			BillingMode:                BillingModeToken,
+			InputPrice:                 groupDuplicateTestPointer(8e-6),
+			OutputPrice:                groupDuplicateTestPointer(40e-6),
+			ReasoningEffortMultipliers: map[string]float64{"high": 1.5},
+			Intervals: []PricingInterval{{
+				MinTokens:  0,
+				MaxTokens:  groupDuplicateTestPointer(272000),
+				InputPrice: groupDuplicateTestPointer(8e-6),
+			}},
+			TimePricing: &ChannelTimePricing{
+				Timezone: "Asia/Shanghai",
+				Periods:  []ChannelTimePricingPeriod{{StartTime: "00:00", EndTime: "08:00", Multiplier: 0.8}},
+			},
+		}},
 		ClaudeCodeOnly:                  true,
 		FallbackGroupID:                 groupDuplicateTestPointer(int64(7)),
 		FallbackGroupIDOnInvalidRequest: groupDuplicateTestPointer(int64(8)),
@@ -212,6 +231,8 @@ func TestDuplicateGroupCopiesConfigurationDeeplyAndResetsRuntimeState(t *testing
 	require.Equal(t, source.ImagePrice4K, duplicate.ImagePrice4K)
 	require.Equal(t, source.VideoModelPrices, duplicate.VideoModelPrices)
 	require.Equal(t, source.WebSearchPricePerCall, duplicate.WebSearchPricePerCall)
+	require.Equal(t, source.LongContextPricingEnabled, duplicate.LongContextPricingEnabled)
+	require.Equal(t, source.ModelPricing, duplicate.ModelPricing)
 	require.Equal(t, source.FallbackGroupID, duplicate.FallbackGroupID)
 	require.Equal(t, source.ModelRouting, duplicate.ModelRouting)
 	require.Equal(t, source.MessagesDispatchModelConfig, duplicate.MessagesDispatchModelConfig)
@@ -239,6 +260,11 @@ func TestDuplicateGroupCopiesConfigurationDeeplyAndResetsRuntimeState(t *testing
 	duplicate.ModelAllowlist.Models[0] = "changed"
 	duplicate.ReasoningEffortMappings[0].To = "changed"
 	*duplicate.DailyLimitUSD = 999
+	duplicate.ModelPricing[0].Models[0] = "changed-model"
+	*duplicate.ModelPricing[0].InputPrice = 999
+	duplicate.ModelPricing[0].ReasoningEffortMultipliers["high"] = 9.9
+	*duplicate.ModelPricing[0].Intervals[0].MaxTokens = 1
+	duplicate.ModelPricing[0].TimePricing.Periods[0].Multiplier = 9.9
 	require.Equal(t, int64(13), source.ModelRouting["gpt-*"][0])
 	require.Equal(t, 0.14, source.VideoModelPrices[VideoPriceFamilyGrokImagineVideo15][VideoBillingResolution720P])
 	require.Equal(t, "claude", source.SupportedModelScopes[0])
@@ -246,6 +272,11 @@ func TestDuplicateGroupCopiesConfigurationDeeplyAndResetsRuntimeState(t *testing
 	require.Equal(t, "gpt-5.4", source.ModelAllowlist.Models[0])
 	require.Equal(t, "xhigh", source.ReasoningEffortMappings[0].To)
 	require.Equal(t, 11.0, *source.DailyLimitUSD)
+	require.Equal(t, "gpt-6.3-astra", source.ModelPricing[0].Models[0])
+	require.Equal(t, 8e-6, *source.ModelPricing[0].InputPrice)
+	require.Equal(t, 1.5, source.ModelPricing[0].ReasoningEffortMultipliers["high"])
+	require.Equal(t, 272000, *source.ModelPricing[0].Intervals[0].MaxTokens)
+	require.Equal(t, 0.8, source.ModelPricing[0].TimePricing.Periods[0].Multiplier)
 }
 
 func TestDuplicateGroupRecoversSameOperationAndScopesByAdmin(t *testing.T) {
