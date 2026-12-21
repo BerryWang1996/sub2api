@@ -535,12 +535,12 @@ const RING_GRADIENTS = [
   { from: '#F59E0B', to: '#FCD34D' },
 ]
 
+let unmounted = false
 const ringAnimated = ref(false)
 const displayPcts = ref<number[]>([])
 let ringAnimationFrame: number | null = null
 let ringAnimationTimer: ReturnType<typeof setTimeout> | null = null
 let ringAnimationVersion = 0
-let unmounted = false
 
 function clearRingAnimation() {
   ringAnimationVersion++
@@ -575,9 +575,11 @@ function triggerRingAnimation(items: RingItem[]) {
   displayPcts.value = items.map(() => 0)
 
   nextTick(() => {
-    if (version !== ringAnimationVersion) return
+    if (unmounted || version !== ringAnimationVersion) return
     ringAnimationFrame = requestAnimationFrame(() => {
+      if (unmounted || version !== ringAnimationVersion) return
       ringAnimationTimer = setTimeout(() => {
+        if (unmounted || version !== ringAnimationVersion) return
         ringAnimated.value = true
 
         // Animate percentage numbers
@@ -586,6 +588,7 @@ function triggerRingAnimation(items: RingItem[]) {
         const targets = items.map(item => item.isBalance ? 0 : item.pct)
 
         function tick() {
+          if (unmounted) return
           const elapsed = performance.now() - startTime
           const p = Math.min(elapsed / duration, 1)
           const ease = 1 - Math.pow(1 - p, 3)
@@ -911,7 +914,7 @@ async function queryKey() {
 
     // Trigger ring animations after DOM update
     nextTick(() => {
-      triggerRingAnimation(ringItems.value)
+      if (!unmounted) triggerRingAnimation(ringItems.value)
     })
 
     appStore.showSuccess(t('keyUsage.querySuccess'))
