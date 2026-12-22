@@ -211,6 +211,9 @@ type AdminGroup struct {
 
 	// 分组排序
 	SortOrder int `json:"sort_order"`
+
+	// 分组路由策略覆盖（inherit / priority / smart_within_priority / smart_global）
+	RoutingStrategy string `json:"routing_strategy"`
 }
 
 type Account struct {

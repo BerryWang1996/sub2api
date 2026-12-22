@@ -622,6 +622,30 @@
           />
           <p class="input-hint">{{ t("admin.groups.rateMultiplierHint") }}</p>
         </div>
+        <div v-if="!createForm.ai_routing">
+          <label class="input-label">{{
+            t("admin.groups.form.routingStrategy")
+          }}</label>
+          <select
+            v-model="createForm.routing_strategy"
+            class="input"
+            data-testid="create-group-routing-strategy"
+          >
+            <option value="inherit">
+              {{ t("admin.groups.routingStrategyOptions.inherit") }}
+            </option>
+            <option value="priority">
+              {{ t("admin.groups.routingStrategyOptions.priority") }}
+            </option>
+            <option value="smart_within_priority">
+              {{ t("admin.groups.routingStrategyOptions.smartWithinPriority") }}
+            </option>
+            <option value="smart_global">
+              {{ t("admin.groups.routingStrategyOptions.smartGlobal") }}
+            </option>
+          </select>
+          <p class="input-hint">{{ t("admin.groups.routingStrategyHint") }}</p>
+        </div>
         <div>
           <label class="input-label">{{ t("admin.groups.form.rpmLimit") }}</label>
           <input
@@ -2226,6 +2250,30 @@
             class="input"
             data-tour="group-form-multiplier"
           />
+        </div>
+        <div v-if="!editingGroup?.ai_routing">
+          <label class="input-label">{{
+            t("admin.groups.form.routingStrategy")
+          }}</label>
+          <select
+            v-model="editForm.routing_strategy"
+            class="input"
+            data-testid="edit-group-routing-strategy"
+          >
+            <option value="inherit">
+              {{ t("admin.groups.routingStrategyOptions.inherit") }}
+            </option>
+            <option value="priority">
+              {{ t("admin.groups.routingStrategyOptions.priority") }}
+            </option>
+            <option value="smart_within_priority">
+              {{ t("admin.groups.routingStrategyOptions.smartWithinPriority") }}
+            </option>
+            <option value="smart_global">
+              {{ t("admin.groups.routingStrategyOptions.smartGlobal") }}
+            </option>
+          </select>
+          <p class="input-hint">{{ t("admin.groups.routingStrategyHint") }}</p>
         </div>
         <div>
           <label class="input-label">{{ t("admin.groups.form.rpmLimit") }}</label>
@@ -5028,6 +5076,8 @@ const createForm = reactive({
   mcp_xml_inject: true,
   // 从分组复制账号
   copy_accounts_from_group_ids: [] as number[],
+  // 分组路由策略覆盖
+  routing_strategy: "inherit" as "inherit" | "priority" | "smart_within_priority" | "smart_global",
   // 分组级 RPM 限制（每用户每分钟最大请求数；0 = 不限制）
   rpm_limit: 0 as number,
   max_reasoning_effort: "",
@@ -5398,6 +5448,8 @@ const editForm = reactive({
   mcp_xml_inject: true,
   // 从分组复制账号
   copy_accounts_from_group_ids: [] as number[],
+  // 分组路由策略覆盖
+  routing_strategy: "inherit" as "inherit" | "priority" | "smart_within_priority" | "smart_global",
   // 分组级 RPM 限制（每用户每分钟最大请求数；0 = 不限制）
   rpm_limit: 0 as number,
   max_reasoning_effort: "",
@@ -5866,6 +5918,7 @@ const closeCreateModal = () => {
   createForm.supported_model_scopes = ["claude", "gemini_text", "gemini_image"];
   createForm.mcp_xml_inject = true;
   createForm.copy_accounts_from_group_ids = [];
+  createForm.routing_strategy = "inherit";
   createForm.rpm_limit = 0;
   createForm.max_reasoning_effort = "";
   createForm.max_reasoning_effort_over_limit = reasoningEffortOverLimitDowngrade;
@@ -6189,6 +6242,7 @@ const handleEdit = async (group: AdminGroup) => {
   ];
   editForm.mcp_xml_inject = group.mcp_xml_inject ?? true;
   editForm.copy_accounts_from_group_ids = []; // 复制账号字段每次编辑时重置为空
+  editForm.routing_strategy = group.routing_strategy || "inherit";
   editForm.rpm_limit = group.rpm_limit ?? 0;
   editForm.max_reasoning_effort = normalizeReasoningEffortForPlatform(
     group.platform,
@@ -6246,6 +6300,7 @@ const closeEditModal = () => {
   editReasoningEffortPolicyRef.value?.resetValidation();
   editModelRoutingRules.value = [];
   editForm.copy_accounts_from_group_ids = [];
+  editForm.routing_strategy = "inherit";
   editForm.peak_rate_enabled = false;
   editForm.peak_start = "";
   editForm.peak_end = "";

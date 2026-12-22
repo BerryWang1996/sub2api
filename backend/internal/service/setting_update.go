@@ -530,6 +530,22 @@ func (s *SettingService) buildSystemSettingsUpdates(ctx context.Context, setting
 	updates[SettingKeyOpenAIAdvancedSchedulerWeightPreviousResponse] = settings.OpenAIAdvancedSchedulerWeightPreviousResponse
 	updates[SettingKeyOpenAIAdvancedSchedulerWeightSessionSticky] = settings.OpenAIAdvancedSchedulerWeightSessionSticky
 
+	if err := ValidateGlobalSmartRoutingMode(settings.SmartRoutingDefaultMode); err != nil {
+		return nil, err
+	}
+	smartCfg := NormalizeSmartRoutingConfig(SmartRoutingConfig{
+		DefaultMode:            settings.SmartRoutingDefaultMode,
+		GlobalPriorityWeight:   settings.SmartRoutingGlobalPriorityWeight,
+		LoadWeight:             settings.SmartRoutingLoadWeight,
+		ColdWindowDeferral:     settings.SmartRoutingColdWindowDeferral,
+		PreferPeriodicOverPayg: settings.SmartRoutingPreferPeriodicOverPayg,
+	})
+	updates[SettingKeySmartRoutingDefaultMode] = smartCfg.DefaultMode
+	updates[SettingKeySmartRoutingGlobalPriorityWeight] = strconv.FormatFloat(smartCfg.GlobalPriorityWeight, 'f', -1, 64)
+	updates[SettingKeySmartRoutingLoadWeight] = strconv.FormatFloat(smartCfg.LoadWeight, 'f', -1, 64)
+	updates[SettingKeySmartRoutingColdWindowDeferral] = strconv.FormatBool(smartCfg.ColdWindowDeferral)
+	updates[SettingKeySmartRoutingPreferPeriodicOverPayg] = strconv.FormatBool(smartCfg.PreferPeriodicOverPayg)
+
 	// 余额、订阅到期与账号限额通知
 	updates[SettingKeyBalanceLowNotifyEnabled] = strconv.FormatBool(settings.BalanceLowNotifyEnabled)
 	updates[SettingKeyBalanceLowNotifyThreshold] = strconv.FormatFloat(settings.BalanceLowNotifyThreshold, 'f', 8, 64)
@@ -789,6 +805,18 @@ func (s *SettingService) refreshCachedSettings(settings *SystemSettings) {
 		})
 	}
 	accountSchedulingThresholdsSF.Forget(SettingKeyAccountSchedulingThresholds)
+	smartRoutingConfigSF.Forget(SettingKeySmartRoutingDefaultMode)
+	smartCfg := NormalizeSmartRoutingConfig(SmartRoutingConfig{
+		DefaultMode:            settings.SmartRoutingDefaultMode,
+		GlobalPriorityWeight:   settings.SmartRoutingGlobalPriorityWeight,
+		LoadWeight:             settings.SmartRoutingLoadWeight,
+		ColdWindowDeferral:     settings.SmartRoutingColdWindowDeferral,
+		PreferPeriodicOverPayg: settings.SmartRoutingPreferPeriodicOverPayg,
+	})
+	smartRoutingConfigCache.Store(&cachedSmartRoutingConfig{
+		cfg:       smartCfg,
+		expiresAt: time.Now().Add(smartRoutingConfigCacheTTL).UnixNano(),
+	})
 	if settings.AccountSchedulingThresholds != nil {
 		normalizedThresholds, err := validateAndNormalizeAccountSchedulingThresholds(settings.AccountSchedulingThresholds)
 		if err != nil {

@@ -250,4 +250,41 @@ describe('admin AccountsView scheduler score column', () => {
     expect(emptyCell.exists()).toBe(true)
     expect(emptyCell.text()).toBe('-')
   })
+
+  it('renders smart routing score and winning reason for non-openai accounts', async () => {
+    listAccounts.mockResolvedValueOnce({
+      items: [
+        {
+          ...baseAccount,
+          id: 10,
+          name: 'claude-expiring-soon',
+          platform: 'anthropic',
+          scheduler_score: {
+            base_score: 1.482,
+            sticky_weighted_enabled: false,
+            smart_mode: 'smart_within_priority',
+            smart_score: 1.482,
+            smart_reason: '5h剩38% / 32m后刷新',
+            smart_window: '5h',
+            smart_remaining_pct: 38,
+            smart_reset_in_seconds: 1920,
+            smart_cold_deferred: false
+          }
+        }
+      ],
+      total: 1,
+      page: 1,
+      page_size: 20,
+      pages: 1
+    })
+
+    const wrapper = mountView()
+    await flushPromises()
+
+    const smartCell = wrapper.find('[data-test="scheduler-score-10"]')
+    expect(smartCell.exists()).toBe(true)
+    expect(smartCell.text()).toContain('admin.accounts.schedulerScore.smartBadge')
+    expect(smartCell.text()).toContain('1.482')
+    expect(smartCell.text()).toContain('5h剩38% / 32m后刷新')
+  })
 })

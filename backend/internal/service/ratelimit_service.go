@@ -128,6 +128,14 @@ func (s *RateLimitService) SetSettingService(settingService *SettingService) {
 	s.settingService = settingService
 }
 
+// GetSmartRoutingConfig returns the cached global smart routing configuration.
+func (s *RateLimitService) GetSmartRoutingConfig(ctx context.Context) SmartRoutingConfig {
+	if s == nil || s.settingService == nil {
+		return DefaultSmartRoutingConfig()
+	}
+	return s.settingService.GetSmartRoutingConfig(ctx)
+}
+
 // SetTokenCacheInvalidator 设置 token 缓存清理器（可选依赖）
 func (s *RateLimitService) SetTokenCacheInvalidator(invalidator TokenCacheInvalidator) {
 	s.tokenCacheInvalidator = invalidator

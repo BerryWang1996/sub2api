@@ -556,6 +556,9 @@ func (s *adminServiceImpl) CreateGroup(ctx context.Context, input *CreateGroupIn
 	if err := ValidateProfitControlConfig(platform, profitControlEnabled, profitMinMargin, profitSafetyBuffer); err != nil {
 		return nil, err
 	}
+	if err := ValidateGroupRoutingStrategy(input.RoutingStrategy); err != nil {
+		return nil, infraerrors.BadRequest("INVALID_ROUTING_STRATEGY", err.Error())
+	}
 
 	// 校验降级分组
 	if input.FallbackGroupID != nil {
@@ -653,6 +656,7 @@ func (s *adminServiceImpl) CreateGroup(ctx context.Context, input *CreateGroupIn
 		ProfitControlEnabled:            profitControlEnabled,
 		ProfitMinMargin:                 profitMinMargin,
 		ProfitSafetyBuffer:              profitSafetyBuffer,
+		RoutingStrategy:                 NormalizeGroupRoutingStrategy(input.RoutingStrategy),
 		ImagePrice1K:                    imagePrice1K,
 		ImagePrice2K:                    imagePrice2K,
 		ImagePrice4K:                    imagePrice4K,
@@ -983,6 +987,12 @@ func (s *adminServiceImpl) UpdateGroup(ctx context.Context, id int64, input *Upd
 	group.ProfitControlEnabled, group.ProfitMinMargin, group.ProfitSafetyBuffer = NormalizeProfitControlConfig(group.Platform, group.ProfitControlEnabled, group.ProfitMinMargin, group.ProfitSafetyBuffer)
 	if err := ValidateProfitControlConfig(group.Platform, group.ProfitControlEnabled, group.ProfitMinMargin, group.ProfitSafetyBuffer); err != nil {
 		return nil, err
+	}
+	if input.RoutingStrategy != nil {
+		if err := ValidateGroupRoutingStrategy(*input.RoutingStrategy); err != nil {
+			return nil, infraerrors.BadRequest("INVALID_ROUTING_STRATEGY", err.Error())
+		}
+		group.RoutingStrategy = NormalizeGroupRoutingStrategy(*input.RoutingStrategy)
 	}
 	if input.ImagePrice1K != nil {
 		group.ImagePrice1K = normalizePrice(input.ImagePrice1K)

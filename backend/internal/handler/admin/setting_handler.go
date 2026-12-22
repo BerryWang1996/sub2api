@@ -400,8 +400,13 @@ func (h *SettingHandler) GetSettings(c *gin.Context) {
 
 		AffiliateEnabled: settings.AffiliateEnabled,
 
-		AccountSchedulingThresholds: settings.AccountSchedulingThresholds,
-		AllowUserViewErrorRequests:  settings.AllowUserViewErrorRequests,
+		AccountSchedulingThresholds:        settings.AccountSchedulingThresholds,
+		SmartRoutingDefaultMode:            settings.SmartRoutingDefaultMode,
+		SmartRoutingGlobalPriorityWeight:   settings.SmartRoutingGlobalPriorityWeight,
+		SmartRoutingLoadWeight:             settings.SmartRoutingLoadWeight,
+		SmartRoutingColdWindowDeferral:     settings.SmartRoutingColdWindowDeferral,
+		SmartRoutingPreferPeriodicOverPayg: settings.SmartRoutingPreferPeriodicOverPayg,
+		AllowUserViewErrorRequests:         settings.AllowUserViewErrorRequests,
 	}
 
 	// OpenAI fast policy (stored under a dedicated setting key)

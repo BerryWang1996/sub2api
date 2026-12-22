@@ -1279,6 +1279,20 @@ func (_u *GroupUpdate) AddProfitSafetyBuffer(v float64) *GroupUpdate {
 	return _u
 }
 
+// SetForkRoutingStrategy sets the "fork_routing_strategy" field.
+func (_u *GroupUpdate) SetForkRoutingStrategy(v string) *GroupUpdate {
+	_u.mutation.SetForkRoutingStrategy(v)
+	return _u
+}
+
+// SetNillableForkRoutingStrategy sets the "fork_routing_strategy" field if the given value is not nil.
+func (_u *GroupUpdate) SetNillableForkRoutingStrategy(v *string) *GroupUpdate {
+	if v != nil {
+		_u.SetForkRoutingStrategy(*v)
+	}
+	return _u
+}
+
 // AddAPIKeyIDs adds the "api_keys" edge to the APIKey entity by IDs.
 func (_u *GroupUpdate) AddAPIKeyIDs(ids ...int64) *GroupUpdate {
 	_u.mutation.AddAPIKeyIDs(ids...)
@@ -1607,6 +1621,11 @@ func (_u *GroupUpdate) check() error {
 	if v, ok := _u.mutation.MaxReasoningEffortOverLimit(); ok {
 		if err := group.MaxReasoningEffortOverLimitValidator(v); err != nil {
 			return &ValidationError{Name: "max_reasoning_effort_over_limit", err: fmt.Errorf(`ent: validator failed for field "Group.max_reasoning_effort_over_limit": %w`, err)}
+		}
+	}
+	if v, ok := _u.mutation.ForkRoutingStrategy(); ok {
+		if err := group.ForkRoutingStrategyValidator(v); err != nil {
+			return &ValidationError{Name: "fork_routing_strategy", err: fmt.Errorf(`ent: validator failed for field "Group.fork_routing_strategy": %w`, err)}
 		}
 	}
 	return nil
@@ -1995,6 +2014,9 @@ func (_u *GroupUpdate) sqlSave(ctx context.Context) (_node int, err error) {
 	}
 	if value, ok := _u.mutation.AddedProfitSafetyBuffer(); ok {
 		_spec.AddField(group.FieldProfitSafetyBuffer, field.TypeFloat64, value)
+	}
+	if value, ok := _u.mutation.ForkRoutingStrategy(); ok {
+		_spec.SetField(group.FieldForkRoutingStrategy, field.TypeString, value)
 	}
 	if _u.mutation.APIKeysCleared() {
 		edge := &sqlgraph.EdgeSpec{
@@ -3552,6 +3574,20 @@ func (_u *GroupUpdateOne) AddProfitSafetyBuffer(v float64) *GroupUpdateOne {
 	return _u
 }
 
+// SetForkRoutingStrategy sets the "fork_routing_strategy" field.
+func (_u *GroupUpdateOne) SetForkRoutingStrategy(v string) *GroupUpdateOne {
+	_u.mutation.SetForkRoutingStrategy(v)
+	return _u
+}
+
+// SetNillableForkRoutingStrategy sets the "fork_routing_strategy" field if the given value is not nil.
+func (_u *GroupUpdateOne) SetNillableForkRoutingStrategy(v *string) *GroupUpdateOne {
+	if v != nil {
+		_u.SetForkRoutingStrategy(*v)
+	}
+	return _u
+}
+
 // AddAPIKeyIDs adds the "api_keys" edge to the APIKey entity by IDs.
 func (_u *GroupUpdateOne) AddAPIKeyIDs(ids ...int64) *GroupUpdateOne {
 	_u.mutation.AddAPIKeyIDs(ids...)
@@ -3893,6 +3929,11 @@ func (_u *GroupUpdateOne) check() error {
 	if v, ok := _u.mutation.MaxReasoningEffortOverLimit(); ok {
 		if err := group.MaxReasoningEffortOverLimitValidator(v); err != nil {
 			return &ValidationError{Name: "max_reasoning_effort_over_limit", err: fmt.Errorf(`ent: validator failed for field "Group.max_reasoning_effort_over_limit": %w`, err)}
+		}
+	}
+	if v, ok := _u.mutation.ForkRoutingStrategy(); ok {
+		if err := group.ForkRoutingStrategyValidator(v); err != nil {
+			return &ValidationError{Name: "fork_routing_strategy", err: fmt.Errorf(`ent: validator failed for field "Group.fork_routing_strategy": %w`, err)}
 		}
 	}
 	return nil
@@ -4298,6 +4339,9 @@ func (_u *GroupUpdateOne) sqlSave(ctx context.Context) (_node *Group, err error)
 	}
 	if value, ok := _u.mutation.AddedProfitSafetyBuffer(); ok {
 		_spec.AddField(group.FieldProfitSafetyBuffer, field.TypeFloat64, value)
+	}
+	if value, ok := _u.mutation.ForkRoutingStrategy(); ok {
+		_spec.SetField(group.FieldForkRoutingStrategy, field.TypeString, value)
 	}
 	if _u.mutation.APIKeysCleared() {
 		edge := &sqlgraph.EdgeSpec{

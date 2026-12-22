@@ -350,6 +350,8 @@ func (s *GatewayService) SelectAccountWithLoadAwareness(ctx context.Context, gro
 		}
 	}
 
+	smartMode, smartCfg := s.effectiveSmartRoutingWithGroup(ctx, group, groupID)
+
 	// ============ Layer 1: 模型路由优先选择（优先级高于粘性会话） ============
 	if len(routingAccountIDs) > 0 && s.concurrencyService != nil {
 		// 1. 过滤出路由列表中可调度的账号
@@ -534,27 +536,31 @@ func (s *GatewayService) SelectAccountWithLoadAwareness(ctx context.Context, gro
 			}
 
 			if len(routingAvailable) > 0 {
-				// 排序：优先级 > 负载率 > 最后使用时间
-				sort.SliceStable(routingAvailable, func(i, j int) bool {
-					a, b := routingAvailable[i], routingAvailable[j]
-					if a.account.Priority != b.account.Priority {
-						return a.account.Priority < b.account.Priority
-					}
-					if a.loadInfo.LoadRate != b.loadInfo.LoadRate {
-						return a.loadInfo.LoadRate < b.loadInfo.LoadRate
-					}
-					switch {
-					case a.account.LastUsedAt == nil && b.account.LastUsedAt != nil:
-						return true
-					case a.account.LastUsedAt != nil && b.account.LastUsedAt == nil:
-						return false
-					case a.account.LastUsedAt == nil && b.account.LastUsedAt == nil:
-						return false
-					default:
-						return a.account.LastUsedAt.Before(*b.account.LastUsedAt)
-					}
-				})
-				shuffleWithinSortGroups(routingAvailable)
+				if IsSmartRoutingMode(smartMode) {
+					routingAvailable = OrderAccountWithLoadBySmartRouting(routingAvailable, requestedModel, smartMode, smartCfg, s.smartRoutingAntigravityReader(), preferOAuth, time.Now())
+				} else {
+					// 排序：优先级 > 负载率 > 最后使用时间
+					sort.SliceStable(routingAvailable, func(i, j int) bool {
+						a, b := routingAvailable[i], routingAvailable[j]
+						if a.account.Priority != b.account.Priority {
+							return a.account.Priority < b.account.Priority
+						}
+						if a.loadInfo.LoadRate != b.loadInfo.LoadRate {
+							return a.loadInfo.LoadRate < b.loadInfo.LoadRate
+						}
+						switch {
+						case a.account.LastUsedAt == nil && b.account.LastUsedAt != nil:
+							return true
+						case a.account.LastUsedAt != nil && b.account.LastUsedAt == nil:
+							return false
+						case a.account.LastUsedAt == nil && b.account.LastUsedAt == nil:
+							return false
+						default:
+							return a.account.LastUsedAt.Before(*b.account.LastUsedAt)
+						}
+					})
+					shuffleWithinSortGroups(routingAvailable)
+				}
 
 				// 4. 尝试获取槽位
 				for _, item := range routingAvailable {
@@ -798,7 +804,7 @@ func (s *GatewayService) SelectAccountWithLoadAwareness(ctx context.Context, gro
 
 	loadMap, err := s.concurrencyService.GetAccountsLoadBatch(ctx, accountLoads)
 	if err != nil {
-		if result, ok, legacyErr := s.tryAcquireByLegacyOrder(ctx, candidates, groupID, sessionHash, preferOAuth); legacyErr != nil {
+		if result, ok, legacyErr := s.tryAcquireByLegacyOrder(ctx, candidates, groupID, sessionHash, requestedModel, preferOAuth); legacyErr != nil {
 			return nil, legacyErr
 		} else if ok {
 			return result, nil
@@ -818,56 +824,84 @@ func (s *GatewayService) SelectAccountWithLoadAwareness(ctx context.Context, gro
 			}
 		}
 
-		// 分层过滤选择：优先级 →（可选）最早重置 → 负载率 → LRU
-		for len(available) > 0 {
-			// 1. 取优先级最小的集合
-			candidates := filterByMinPriority(available)
-			// 2. （可选）use-it-or-lose-it：优先选用会话窗口最早重置的账号
-			if cfg.PreferSoonestReset {
-				candidates = filterBySoonestReset(candidates)
-			}
-			// 3. 取负载率最低的集合
-			candidates = filterByMinLoadRate(candidates)
-			// 4. LRU 选择最久未用的账号
-			selected := selectByLRU(candidates, preferOAuth)
-			if selected == nil {
-				break
-			}
-
-			result, err := s.tryAcquireAccountSlot(ctx, selected.account.ID, selected.account.Concurrency)
-			if err == nil && result.Acquired {
-				// 会话数量限制检查
-				if !s.checkAndRegisterSession(ctx, selected.account, sessionHash) {
-					result.ReleaseFunc() // 释放槽位，继续尝试下一个账号
-				} else {
-					selection, selErr := s.newSelectionResult(ctx, groupID, selected.account, true, result.ReleaseFunc, nil)
-					if selErr != nil {
-						return nil, selErr
-					}
-					if sessionHash != "" && s.cache != nil {
-						_ = s.bindGatewayStickySessionDuringSelection(ctx, groupID, sessionHash, selected.account.ID)
-						if stickyTracker.bound {
-							selection.stickySessionBound = true
+		if IsSmartRoutingMode(smartMode) {
+			ordered := OrderAccountWithLoadBySmartRouting(available, requestedModel, smartMode, smartCfg, s.smartRoutingAntigravityReader(), preferOAuth, time.Now())
+			for _, selected := range ordered {
+				result, err := s.tryAcquireAccountSlot(ctx, selected.account.ID, selected.account.Concurrency)
+				if err == nil && result.Acquired {
+					if !s.checkAndRegisterSession(ctx, selected.account, sessionHash) {
+						result.ReleaseFunc()
+					} else {
+						selection, selErr := s.newSelectionResult(ctx, groupID, selected.account, true, result.ReleaseFunc, nil)
+						if selErr != nil {
+							return nil, selErr
 						}
+						if sessionHash != "" && s.cache != nil {
+							_ = s.bindGatewayStickySessionDuringSelection(ctx, groupID, sessionHash, selected.account.ID)
+							if stickyTracker.bound {
+								selection.stickySessionBound = true
+							}
+						}
+						return selection, nil
 					}
-					return selection, nil
 				}
 			}
+		} else {
+			// 分层过滤选择：优先级 →（可选）最早重置 → 负载率 → LRU
+			for len(available) > 0 {
+				// 1. 取优先级最小的集合
+				candidates := filterByMinPriority(available)
+				// 2. （可选）use-it-or-lose-it：优先选用会话窗口最早重置的账号
+				if cfg.PreferSoonestReset {
+					candidates = filterBySoonestReset(candidates)
+				}
+				// 3. 取负载率最低的集合
+				candidates = filterByMinLoadRate(candidates)
+				// 4. LRU 选择最久未用的账号
+				selected := selectByLRU(candidates, preferOAuth)
+				if selected == nil {
+					break
+				}
 
-			// 移除已尝试的账号，重新进行分层过滤
-			selectedID := selected.account.ID
-			newAvailable := make([]accountWithLoad, 0, len(available)-1)
-			for _, acc := range available {
-				if acc.account.ID != selectedID {
-					newAvailable = append(newAvailable, acc)
+				result, err := s.tryAcquireAccountSlot(ctx, selected.account.ID, selected.account.Concurrency)
+				if err == nil && result.Acquired {
+					// 会话数量限制检查
+					if !s.checkAndRegisterSession(ctx, selected.account, sessionHash) {
+						result.ReleaseFunc() // 释放槽位，继续尝试下一个账号
+					} else {
+						selection, selErr := s.newSelectionResult(ctx, groupID, selected.account, true, result.ReleaseFunc, nil)
+						if selErr != nil {
+							return nil, selErr
+						}
+						if sessionHash != "" && s.cache != nil {
+							_ = s.bindGatewayStickySessionDuringSelection(ctx, groupID, sessionHash, selected.account.ID)
+							if stickyTracker.bound {
+								selection.stickySessionBound = true
+							}
+						}
+						return selection, nil
+					}
 				}
+
+				// 移除已尝试的账号，重新进行分层过滤
+				selectedID := selected.account.ID
+				newAvailable := make([]accountWithLoad, 0, len(available)-1)
+				for _, acc := range available {
+					if acc.account.ID != selectedID {
+						newAvailable = append(newAvailable, acc)
+					}
+				}
+				available = newAvailable
 			}
-			available = newAvailable
 		}
 	}
 
 	// ============ Layer 3: 兜底排队 ============
-	s.sortCandidatesForFallback(candidates, preferOAuth, cfg.FallbackSelectionMode)
+	if IsSmartRoutingMode(smartMode) {
+		candidates = OrderAccountsBySmartRouting(candidates, requestedModel, smartMode, smartCfg, s.smartRoutingAntigravityReader(), preferOAuth, time.Now())
+	} else {
+		s.sortCandidatesForFallback(candidates, preferOAuth, cfg.FallbackSelectionMode)
+	}
 	for _, acc := range candidates {
 		// 会话数量限制检查（等待计划也需要占用会话配额）
 		if !s.checkAndRegisterSession(ctx, acc, sessionHash) {
@@ -883,9 +917,45 @@ func (s *GatewayService) SelectAccountWithLoadAwareness(ctx context.Context, gro
 	return nil, ErrNoAvailableAccounts
 }
 
-func (s *GatewayService) tryAcquireByLegacyOrder(ctx context.Context, candidates []*Account, groupID *int64, sessionHash string, preferOAuth bool) (*AccountSelectionResult, bool, error) {
+func (s *GatewayService) smartRoutingAntigravityReader() AntigravityCachedQuotaReader {
+	if s == nil || s.modelQuotaAccountUsage == nil {
+		return nil
+	}
+	return s.modelQuotaAccountUsage
+}
+
+func (s *GatewayService) effectiveSmartRouting(ctx context.Context, groupID *int64) (string, SmartRoutingConfig) {
+	var repo GroupRepository
+	if s != nil {
+		repo = s.groupRepo
+	}
+	grp := resolveGroupFromContextOrRepo(ctx, groupID, repo)
+	return s.effectiveSmartRoutingWithGroup(ctx, grp, groupID)
+}
+
+func (s *GatewayService) effectiveSmartRoutingWithGroup(ctx context.Context, grp *Group, groupID *int64) (string, SmartRoutingConfig) {
+	cfg := DefaultSmartRoutingConfig()
+	if s != nil {
+		if s.settingService != nil {
+			cfg = s.settingService.GetSmartRoutingConfig(ctx)
+		} else if s.rateLimitService != nil {
+			cfg = s.rateLimitService.GetSmartRoutingConfig(ctx)
+		}
+		if grp == nil && groupID != nil {
+			grp = resolveGroupFromContextOrRepo(ctx, groupID, s.groupRepo)
+		}
+	}
+	return ResolveEffectiveRoutingStrategy(grp, cfg), cfg
+}
+
+func (s *GatewayService) tryAcquireByLegacyOrder(ctx context.Context, candidates []*Account, groupID *int64, sessionHash string, requestedModel string, preferOAuth bool) (*AccountSelectionResult, bool, error) {
 	ordered := append([]*Account(nil), candidates...)
-	sortAccountsByPriorityAndLastUsed(ordered, preferOAuth)
+	smartMode, smartCfg := s.effectiveSmartRouting(ctx, groupID)
+	if IsSmartRoutingMode(smartMode) {
+		ordered = OrderAccountsBySmartRouting(ordered, requestedModel, smartMode, smartCfg, s.smartRoutingAntigravityReader(), preferOAuth, time.Now())
+	} else {
+		sortAccountsByPriorityAndLastUsed(ordered, preferOAuth)
+	}
 
 	for _, acc := range ordered {
 		result, err := s.tryAcquireAccountSlot(ctx, acc.ID, acc.Concurrency)
@@ -2215,6 +2285,7 @@ func (s *GatewayService) selectAccountForModelWithPlatform(ctx context.Context, 
 	if groupID != nil && s.groupRepo != nil {
 		schedGroup, _ = s.groupRepo.GetByIDLite(ctx, *groupID)
 	}
+	smartMode, smartCfg := s.effectiveSmartRoutingWithGroup(ctx, schedGroup, groupID)
 
 	var accounts []Account
 	accountsLoaded := false
@@ -2275,6 +2346,7 @@ func (s *GatewayService) selectAccountForModelWithPlatform(ctx context.Context, 
 		}
 
 		var selected *Account
+		var routedEligible []*Account
 		for i := range accounts {
 			acc := &accounts[i]
 			if _, ok := routingSet[acc.ID]; !ok {
@@ -2312,6 +2384,10 @@ func (s *GatewayService) selectAccountForModelWithPlatform(ctx context.Context, 
 			if !s.isAccountSchedulableForRPM(ctx, acc, false) {
 				continue
 			}
+			if IsSmartRoutingMode(smartMode) {
+				routedEligible = append(routedEligible, acc)
+				continue
+			}
 			if selected == nil {
 				selected = acc
 				continue
@@ -2334,6 +2410,9 @@ func (s *GatewayService) selectAccountForModelWithPlatform(ctx context.Context, 
 					}
 				}
 			}
+		}
+		if IsSmartRoutingMode(smartMode) && len(routedEligible) > 0 {
+			selected = OrderAccountsBySmartRouting(routedEligible, requestedModel, smartMode, smartCfg, s.smartRoutingAntigravityReader(), preferOAuth, time.Now())[0]
 		}
 
 		if selected != nil {
@@ -2393,6 +2472,7 @@ func (s *GatewayService) selectAccountForModelWithPlatform(ctx context.Context, 
 	// 因为粘性会话优先保持连接一致性，且 upstream 计费基准极少使用。
 	needsUpstreamCheck := s.needsUpstreamChannelRestrictionCheck(ctx, groupID)
 	var selected *Account
+	var eligible []*Account
 	for i := range accounts {
 		acc := &accounts[i]
 		if _, excluded := excludedIDs[acc.ID]; excluded {
@@ -2430,6 +2510,10 @@ func (s *GatewayService) selectAccountForModelWithPlatform(ctx context.Context, 
 		if !s.isAccountSchedulableForRPM(ctx, acc, false) {
 			continue
 		}
+		if IsSmartRoutingMode(smartMode) {
+			eligible = append(eligible, acc)
+			continue
+		}
 		if selected == nil {
 			selected = acc
 			continue
@@ -2452,6 +2536,9 @@ func (s *GatewayService) selectAccountForModelWithPlatform(ctx context.Context, 
 				}
 			}
 		}
+	}
+	if IsSmartRoutingMode(smartMode) && len(eligible) > 0 {
+		selected = OrderAccountsBySmartRouting(eligible, requestedModel, smartMode, smartCfg, s.smartRoutingAntigravityReader(), preferOAuth, time.Now())[0]
 	}
 
 	if selected == nil {
@@ -2484,6 +2571,7 @@ func (s *GatewayService) selectAccountWithMixedScheduling(ctx context.Context, g
 	if groupID != nil && s.groupRepo != nil {
 		schedGroup, _ = s.groupRepo.GetByIDLite(ctx, *groupID)
 	}
+	smartMode, smartCfg := s.effectiveSmartRoutingWithGroup(ctx, schedGroup, groupID)
 
 	var accounts []Account
 	accountsLoaded := false
@@ -2540,6 +2628,7 @@ func (s *GatewayService) selectAccountWithMixedScheduling(ctx context.Context, g
 		}
 
 		var selected *Account
+		var mixedRoutedEligible []*Account
 		for i := range accounts {
 			acc := &accounts[i]
 			if _, ok := routingSet[acc.ID]; !ok {
@@ -2581,6 +2670,10 @@ func (s *GatewayService) selectAccountWithMixedScheduling(ctx context.Context, g
 			if !s.isAccountSchedulableForRPM(ctx, acc, false) {
 				continue
 			}
+			if IsSmartRoutingMode(smartMode) {
+				mixedRoutedEligible = append(mixedRoutedEligible, acc)
+				continue
+			}
 			if selected == nil {
 				selected = acc
 				continue
@@ -2603,6 +2696,9 @@ func (s *GatewayService) selectAccountWithMixedScheduling(ctx context.Context, g
 					}
 				}
 			}
+		}
+		if IsSmartRoutingMode(smartMode) && len(mixedRoutedEligible) > 0 {
+			selected = OrderAccountsBySmartRouting(mixedRoutedEligible, requestedModel, smartMode, smartCfg, s.smartRoutingAntigravityReader(), preferOAuth, time.Now())[0]
 		}
 
 		if selected != nil {
@@ -2659,6 +2755,7 @@ func (s *GatewayService) selectAccountWithMixedScheduling(ctx context.Context, g
 	// needsUpstreamCheck 仅在主选择循环中使用；粘性会话命中时跳过此检查。
 	needsUpstreamCheck := s.needsUpstreamChannelRestrictionCheck(ctx, groupID)
 	var selected *Account
+	var mixedEligible []*Account
 	for i := range accounts {
 		acc := &accounts[i]
 		if _, excluded := excludedIDs[acc.ID]; excluded {
@@ -2700,6 +2797,10 @@ func (s *GatewayService) selectAccountWithMixedScheduling(ctx context.Context, g
 		if !s.isAccountSchedulableForRPM(ctx, acc, false) {
 			continue
 		}
+		if IsSmartRoutingMode(smartMode) {
+			mixedEligible = append(mixedEligible, acc)
+			continue
+		}
 		if selected == nil {
 			selected = acc
 			continue
@@ -2722,6 +2823,9 @@ func (s *GatewayService) selectAccountWithMixedScheduling(ctx context.Context, g
 				}
 			}
 		}
+	}
+	if IsSmartRoutingMode(smartMode) && len(mixedEligible) > 0 {
+		selected = OrderAccountsBySmartRouting(mixedEligible, requestedModel, smartMode, smartCfg, s.smartRoutingAntigravityReader(), preferOAuth, time.Now())[0]
 	}
 
 	if selected == nil {

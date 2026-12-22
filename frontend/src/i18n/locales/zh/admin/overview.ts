@@ -1139,6 +1139,7 @@ export default {
         id: 'ID',
         platform: '平台',
         rateMultiplier: '费率倍数',
+        routingStrategy: '路由策略',
         rpmOverride: 'RPM 覆盖',
         rpmOverrideHint: '该用户在此分组的 RPM 上限；留空 = 使用分组默认；0 = 不限制',
         rateDefault: '默认',
@@ -1170,6 +1171,7 @@ export default {
         description: '描述',
         platform: '平台',
         rateMultiplier: '费率倍数',
+        routingStrategy: '路由策略',
         status: '状态',
         exclusive: '专属分组',
         nameLabel: '分组名称',
@@ -1238,6 +1240,13 @@ export default {
           '公开分组费率 0.8，您可以创建一个费率 0.7 的专属分组，手动分配给 VIP 用户，让他们享受更优惠的价格。'
       },
       rateMultiplierHint: '1.0 = 标准费率，0.5 = 半价，2.0 = 双倍',
+      routingStrategyHint: '默认继承系统全局智能路由设置；也可为当前分组单独指定“优先级内智能”“全局智能”或“经典优先级”。',
+      routingStrategyOptions: {
+        inherit: '继承全局默认策略',
+        priority: '经典优先级',
+        smartWithinPriority: '优先级内智能（推荐）',
+        smartGlobal: '全局智能'
+      },
       platforms: {
         all: '全部平台',
         anthropic: 'Anthropic',

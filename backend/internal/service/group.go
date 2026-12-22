@@ -137,6 +137,9 @@ type Group struct {
 	ProfitMinMargin      float64 // 最低毛利率，小数存储（0.30=30%）
 	ProfitSafetyBuffer   float64 // 安全缓冲，小数，与 margin 相加后从 D 中扣除
 
+	// Fork 分组智能路由策略覆盖（inherit / priority / smart_within_priority / smart_global）
+	RoutingStrategy string
+
 	CreatedAt time.Time
 	UpdatedAt time.Time
 

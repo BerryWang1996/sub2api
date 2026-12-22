@@ -264,6 +264,8 @@ type CreateGroupRequest struct {
 	ReasoningEffortMappings []service.ReasoningEffortMapping `json:"reasoning_effort_mappings"`
 	// 从指定分组复制账号（创建后自动绑定）
 	CopyAccountsFromGroupIDs []int64 `json:"copy_accounts_from_group_ids"`
+	// 分组路由策略覆盖（inherit / priority / smart_within_priority / smart_global）
+	RoutingStrategy string `json:"routing_strategy"`
 }
 
 // UpdateGroupRequest represents update group request
@@ -343,6 +345,8 @@ type UpdateGroupRequest struct {
 	ReasoningEffortMappings *[]service.ReasoningEffortMapping `json:"reasoning_effort_mappings"`
 	// 从指定分组复制账号（同步操作：先清空当前分组的账号绑定，再绑定源分组的账号）
 	CopyAccountsFromGroupIDs []int64 `json:"copy_accounts_from_group_ids"`
+	// 分组路由策略覆盖（inherit / priority / smart_within_priority / smart_global）；nil 不修改
+	RoutingStrategy *string `json:"routing_strategy"`
 }
 
 type CompositeRouteRequest struct {
@@ -680,6 +684,10 @@ func (h *GroupHandler) Create(c *gin.Context) {
 		response.BadRequest(c, err.Error())
 		return
 	}
+	if err := service.ValidateGroupRoutingStrategy(req.RoutingStrategy); err != nil {
+		response.BadRequest(c, err.Error())
+		return
+	}
 
 	group, err := h.adminService.CreateGroup(c.Request.Context(), &service.CreateGroupInput{
 		Name:                            req.Name,
@@ -747,6 +755,7 @@ func (h *GroupHandler) Create(c *gin.Context) {
 		MaxReasoningEffortOverLimit:     req.MaxReasoningEffortOverLimit,
 		ReasoningEffortMappings:         req.ReasoningEffortMappings,
 		CopyAccountsFromGroupIDs:        req.CopyAccountsFromGroupIDs,
+		RoutingStrategy:                 req.RoutingStrategy,
 	})
 	if err != nil {
 		response.ErrorFrom(c, err)
@@ -897,6 +906,7 @@ func (h *GroupHandler) Update(c *gin.Context) {
 		MaxReasoningEffortOverLimit:     req.MaxReasoningEffortOverLimit,
 		ReasoningEffortMappings:         req.ReasoningEffortMappings,
 		CopyAccountsFromGroupIDs:        req.CopyAccountsFromGroupIDs,
+		RoutingStrategy:                 req.RoutingStrategy,
 	})
 	if err != nil {
 		response.ErrorFrom(c, err)

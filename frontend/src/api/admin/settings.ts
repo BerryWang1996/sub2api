@@ -9,6 +9,7 @@ import type {
   AccountPlatform,
   CustomEndpoint,
   CustomMenuItem,
+  GlobalSmartRoutingMode,
   LoginAgreementDocument,
   NotifyEmailEntry,
 } from "@/types";
@@ -634,6 +635,13 @@ export interface SystemSettings {
   // Per-platform account auto-pause thresholds (100 = disabled)
   account_scheduling_thresholds: AccountSchedulingThresholdsMap;
 
+  // Smart routing configuration (all platforms)
+  smart_routing_default_mode: GlobalSmartRoutingMode;
+  smart_routing_global_priority_weight: number;
+  smart_routing_load_weight: number;
+  smart_routing_cold_window_deferral: boolean;
+  smart_routing_prefer_periodic_over_payg: boolean;
+
   // Identity patch configuration (Claude -> Gemini)
   enable_identity_patch: boolean;
   identity_patch_prompt: string;
@@ -972,6 +980,11 @@ export interface UpdateSettingsRequest {
   grok_cross_client_model_map_enabled?: boolean;
   grok_default_base_url_mode?: string;
   account_scheduling_thresholds?: AccountSchedulingThresholdsMap;
+  smart_routing_default_mode?: GlobalSmartRoutingMode;
+  smart_routing_global_priority_weight?: number;
+  smart_routing_load_weight?: number;
+  smart_routing_cold_window_deferral?: boolean;
+  smart_routing_prefer_periodic_over_payg?: boolean;
   enable_identity_patch?: boolean;
   identity_patch_prompt?: string;
   ops_monitoring_enabled?: boolean;

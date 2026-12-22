@@ -1253,6 +1253,12 @@ func init() {
 	groupDescProfitSafetyBuffer := groupFields[67].Descriptor()
 	// group.DefaultProfitSafetyBuffer holds the default value on creation for the profit_safety_buffer field.
 	group.DefaultProfitSafetyBuffer = groupDescProfitSafetyBuffer.Default.(float64)
+	// groupDescForkRoutingStrategy is the schema descriptor for fork_routing_strategy field.
+	groupDescForkRoutingStrategy := groupFields[68].Descriptor()
+	// group.DefaultForkRoutingStrategy holds the default value on creation for the fork_routing_strategy field.
+	group.DefaultForkRoutingStrategy = groupDescForkRoutingStrategy.Default.(string)
+	// group.ForkRoutingStrategyValidator is a validator for the "fork_routing_strategy" field. It is called by the builders before save.
+	group.ForkRoutingStrategyValidator = groupDescForkRoutingStrategy.Validators[0].(func(string) error)
 	idempotencyrecordMixin := schema.IdempotencyRecord{}.Mixin()
 	idempotencyrecordMixinFields0 := idempotencyrecordMixin[0].Fields()
 	_ = idempotencyrecordMixinFields0

@@ -158,6 +158,8 @@ const (
 	FieldProfitMinMargin = "profit_min_margin"
 	// FieldProfitSafetyBuffer holds the string denoting the profit_safety_buffer field in the database.
 	FieldProfitSafetyBuffer = "profit_safety_buffer"
+	// FieldForkRoutingStrategy holds the string denoting the fork_routing_strategy field in the database.
+	FieldForkRoutingStrategy = "fork_routing_strategy"
 	// EdgeAPIKeys holds the string denoting the api_keys edge name in mutations.
 	EdgeAPIKeys = "api_keys"
 	// EdgeRedeemCodes holds the string denoting the redeem_codes edge name in mutations.
@@ -304,6 +306,7 @@ var Columns = []string{
 	FieldProfitControlEnabled,
 	FieldProfitMinMargin,
 	FieldProfitSafetyBuffer,
+	FieldForkRoutingStrategy,
 }
 
 var (
@@ -457,6 +460,10 @@ var (
 	DefaultProfitMinMargin float64
 	// DefaultProfitSafetyBuffer holds the default value on creation for the "profit_safety_buffer" field.
 	DefaultProfitSafetyBuffer float64
+	// DefaultForkRoutingStrategy holds the default value on creation for the "fork_routing_strategy" field.
+	DefaultForkRoutingStrategy string
+	// ForkRoutingStrategyValidator is a validator for the "fork_routing_strategy" field. It is called by the builders before save.
+	ForkRoutingStrategyValidator func(string) error
 )
 
 // OrderOption defines the ordering options for the Group queries.
@@ -775,6 +782,11 @@ func ByProfitMinMargin(opts ...sql.OrderTermOption) OrderOption {
 // ByProfitSafetyBuffer orders the results by the profit_safety_buffer field.
 func ByProfitSafetyBuffer(opts ...sql.OrderTermOption) OrderOption {
 	return sql.OrderByField(FieldProfitSafetyBuffer, opts...).ToFunc()
+}
+
+// ByForkRoutingStrategy orders the results by the fork_routing_strategy field.
+func ByForkRoutingStrategy(opts ...sql.OrderTermOption) OrderOption {
+	return sql.OrderByField(FieldForkRoutingStrategy, opts...).ToFunc()
 }
 
 // ByAPIKeysCount orders the results by api_keys count.

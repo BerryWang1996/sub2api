@@ -122,6 +122,8 @@ func ProvideGatewayHandler(
 	openAIHandler *OpenAIGatewayHandler,
 ) *GatewayHandler {
 	gatewayService.SetModelQuotaAccountUsage(accountUsageService)
+	openAIGatewayService.SetSmartRoutingUsageCache(accountUsageService)
+	geminiCompatService.SetSmartRoutingDeps(settingService, accountUsageService)
 	h := NewGatewayHandler(gatewayService, openAIGatewayService, geminiCompatService, antigravityGatewayService,
 		userService, concurrencyService, billingCacheService, usageService, apiKeyService, usageRecordWorkerPool,
 		errorPassthroughService, contentModerationService, userMsgQueueService, cfg, settingService)

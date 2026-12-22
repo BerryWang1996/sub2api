@@ -319,6 +319,14 @@ func (Group) Fields() []ent.Field {
 			SchemaType(map[string]string{dialect.Postgres: "decimal(10,4)"}).
 			Default(0).
 			Comment("安全缓冲，小数；与 margin 相加后从下游倍率中扣除，默认 0"),
+
+		// Fork 智能路由策略覆盖（migration fork_004_smart_routing.sql）：
+		// inherit 继承全局策略；priority 传统优先级；smart_within_priority 同优先级智能用尽；
+		// smart_global 跨优先级全局智能。
+		field.String("fork_routing_strategy").
+			MaxLen(32).
+			Default("inherit").
+			Comment("分组智能路由策略覆盖：inherit / priority / smart_within_priority / smart_global"),
 	}
 }
 

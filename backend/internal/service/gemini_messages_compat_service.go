@@ -82,6 +82,34 @@ type GeminiMessagesCompatService struct {
 	cfg                       *config.Config
 	responseHeaderFilter      *responseheaders.CompiledHeaderFilter
 	localResponsesState       geminiResponsesLocalStateStore
+	settingService            *SettingService
+	smartRoutingUsageCache    AntigravityCachedQuotaReader
+}
+
+// SetSmartRoutingDeps attaches optional settings and cached Antigravity quota reader for smart routing.
+func (s *GeminiMessagesCompatService) SetSmartRoutingDeps(settingService *SettingService, usageCache AntigravityCachedQuotaReader) {
+	if s == nil {
+		return
+	}
+	s.settingService = settingService
+	s.smartRoutingUsageCache = usageCache
+}
+
+func (s *GeminiMessagesCompatService) effectiveSmartRouting(ctx context.Context, groupID *int64) (string, SmartRoutingConfig) {
+	cfg := DefaultSmartRoutingConfig()
+	if s != nil {
+		if s.settingService != nil {
+			cfg = s.settingService.GetSmartRoutingConfig(ctx)
+		} else if s.rateLimitService != nil {
+			cfg = s.rateLimitService.GetSmartRoutingConfig(ctx)
+		}
+	}
+	var repo GroupRepository
+	if s != nil {
+		repo = s.groupRepo
+	}
+	grp := resolveGroupFromContextOrRepo(ctx, groupID, repo)
+	return ResolveEffectiveRoutingStrategy(grp, cfg), cfg
 }
 
 func (s *GeminiMessagesCompatService) readUpstreamErrorBody(resp *http.Response) []byte {
@@ -139,9 +167,12 @@ func (s *GeminiMessagesCompatService) SelectAccountForModelWithExclusions(ctx co
 	}
 	// 1. 确定目标平台和调度模式
 	// Determine target platform and scheduling mode
-	platform, useMixedScheduling, hasForcePlatform, err := s.resolvePlatformAndSchedulingMode(ctx, groupID)
+	platform, useMixedScheduling, hasForcePlatform, resolvedGroup, err := s.resolvePlatformAndSchedulingModeWithGroup(ctx, groupID)
 	if err != nil {
 		return nil, err
+	}
+	if resolvedGroup != nil {
+		ctx = context.WithValue(ctx, ctxkey.Group, resolvedGroup)
 	}
 
 	cacheKey := CompositeRouteStickyKey(ctx, "gemini:"+sessionHash)
@@ -169,9 +200,9 @@ func (s *GeminiMessagesCompatService) SelectAccountForModelWithExclusions(ctx co
 		}
 	}
 
-	// 4. 按优先级 + LRU 选择最佳账号
-	// Select best account by priority + LRU
-	selected := s.selectBestGeminiAccount(ctx, accounts, requestedModel, excludedIDs, platform, useMixedScheduling)
+	// 4. 按智能路由或优先级 + LRU 选择最佳账号
+	// Select best account by smart routing or priority + LRU
+	selected := s.selectBestGeminiAccountForGroup(ctx, groupID, accounts, requestedModel, excludedIDs, platform, useMixedScheduling)
 
 	if selected == nil {
 		if requestedModel != "" {
@@ -195,16 +226,21 @@ func (s *GeminiMessagesCompatService) SelectAccountForModelWithExclusions(ctx co
 // resolvePlatformAndSchedulingMode resolves target platform and scheduling mode.
 // Returns: platform name, whether to use mixed scheduling, whether force platform, error.
 func (s *GeminiMessagesCompatService) resolvePlatformAndSchedulingMode(ctx context.Context, groupID *int64) (platform string, useMixedScheduling bool, hasForcePlatform bool, err error) {
+	platform, useMixedScheduling, hasForcePlatform, _, err = s.resolvePlatformAndSchedulingModeWithGroup(ctx, groupID)
+	return
+}
+
+func (s *GeminiMessagesCompatService) resolvePlatformAndSchedulingModeWithGroup(ctx context.Context, groupID *int64) (platform string, useMixedScheduling bool, hasForcePlatform bool, resolvedGroup *Group, err error) {
 	if HasCompositeRouteDestination(ctx) {
 		if target, ok := ResolvedTargetPlatformFromContext(ctx); ok {
-			return target, false, true, nil
+			return target, false, true, nil, nil
 		}
-		return "", false, false, errors.New("composite route destination has no target platform")
+		return "", false, false, nil, errors.New("composite route destination has no target platform")
 	}
 	// 优先检查 context 中的强制平台（/antigravity 路由）
 	forcePlatform, hasForcePlatform := ctx.Value(ctxkey.ForcePlatform).(string)
 	if hasForcePlatform && forcePlatform != "" {
-		return forcePlatform, false, true, nil
+		return forcePlatform, false, true, nil, nil
 	}
 
 	if groupID != nil {
@@ -215,15 +251,15 @@ func (s *GeminiMessagesCompatService) resolvePlatformAndSchedulingMode(ctx conte
 		} else {
 			group, err = s.groupRepo.GetByIDLite(ctx, *groupID)
 			if err != nil {
-				return "", false, false, fmt.Errorf("get group failed: %w", err)
+				return "", false, false, nil, fmt.Errorf("get group failed: %w", err)
 			}
 		}
 		// gemini 分组支持混合调度（包含启用了 mixed_scheduling 的 antigravity 账户）
-		return group.Platform, group.Platform == PlatformGemini, false, nil
+		return group.Platform, group.Platform == PlatformGemini, false, group, nil
 	}
 
 	// 无分组时只使用原生 gemini 平台
-	return PlatformGemini, true, false, nil
+	return PlatformGemini, true, false, nil, nil
 }
 
 // tryStickySessionHit 尝试从粘性会话获取账号。
@@ -373,9 +409,40 @@ func (s *GeminiMessagesCompatService) selectBestGeminiAccount(
 	platform string,
 	useMixedScheduling bool,
 ) *Account {
-	var selected *Account
-	precheckResult := s.buildPreCheckUsageResultMap(ctx, accounts, requestedModel)
+	return s.selectBestGeminiAccountForGroup(ctx, nil, accounts, requestedModel, excludedIDs, platform, useMixedScheduling)
+}
 
+func (s *GeminiMessagesCompatService) selectBestGeminiAccountForGroup(
+	ctx context.Context,
+	groupID *int64,
+	accounts []Account,
+	requestedModel string,
+	excludedIDs map[int64]struct{},
+	platform string,
+	useMixedScheduling bool,
+) *Account {
+	precheckResult := s.buildPreCheckUsageResultMap(ctx, accounts, requestedModel)
+	smartMode, smartCfg := s.effectiveSmartRouting(ctx, groupID)
+	if IsSmartRoutingMode(smartMode) {
+		eligible := make([]*Account, 0, len(accounts))
+		for i := range accounts {
+			acc := &accounts[i]
+			if _, excluded := excludedIDs[acc.ID]; excluded {
+				continue
+			}
+			if !s.isAccountUsableForRequestWithPrecheck(ctx, acc, requestedModel, platform, useMixedScheduling, precheckResult) {
+				continue
+			}
+			eligible = append(eligible, acc)
+		}
+		if len(eligible) == 0 {
+			return nil
+		}
+		ordered := OrderAccountsBySmartRouting(eligible, requestedModel, smartMode, smartCfg, s.smartRoutingUsageCache, true, time.Now())
+		return ordered[0]
+	}
+
+	var selected *Account
 	for i := range accounts {
 		acc := &accounts[i]
 

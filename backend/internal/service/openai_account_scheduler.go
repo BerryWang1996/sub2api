@@ -963,8 +963,68 @@ func (s *defaultOpenAIAccountScheduler) buildOpenAIAccountLoadPlan(
 	}
 	plan.loadSkew = calcLoadSkewByMoments(loadRateSum, loadRateSumSquares, len(candidates))
 
-	weights := s.service.openAIWSSchedulerWeightsForRequest(ctx)
 	now := time.Now()
+	smartMode, smartCfg := s.service.effectiveSmartRouting(ctx, req.GroupID)
+	if IsSmartRoutingMode(smartMode) {
+		avail := make([]accountWithLoad, 0, len(candidates))
+		byID := make(map[int64]openAIAccountCandidateScore, len(candidates))
+		smartAccounts := make([]*Account, 0, len(candidates))
+		for i := range candidates {
+			c := candidates[i]
+			avail = append(avail, accountWithLoad{account: c.account, loadInfo: c.loadInfo})
+			smartAccounts = append(smartAccounts, c.account)
+		}
+		scores := EvaluateSmartRoutingCandidates(smartAccounts, loadMap, req.RequestedModel, smartMode, smartCfg, s.service.smartRoutingUsageCache, now)
+		for i := range candidates {
+			candidates[i].score = scores[candidates[i].account.ID].Score
+			byID[candidates[i].account.ID] = candidates[i]
+		}
+		orderedAvail := OrderAccountWithLoadBySmartRouting(avail, req.RequestedModel, smartMode, smartCfg, s.service.smartRoutingUsageCache, false, now)
+		selectionOrder := make([]openAIAccountCandidateScore, 0, len(orderedAvail)+len(staleSnapshotCompactRetry))
+		for _, item := range orderedAvail {
+			if c, ok := byID[item.account.ID]; ok {
+				selectionOrder = append(selectionOrder, c)
+			}
+		}
+		if req.RequireCompact {
+			sort.SliceStable(selectionOrder, func(i, j int) bool {
+				return openAICompactSupportTier(selectionOrder[i].account) > openAICompactSupportTier(selectionOrder[j].account)
+			})
+		}
+		if req.StickyWeighted {
+			for _, stickyID := range []int64{req.StickyPreviousAccountID, req.StickyAccountID} {
+				if stickyID <= 0 {
+					continue
+				}
+				moved := false
+				for i, c := range selectionOrder {
+					if c.account != nil && c.account.ID == stickyID {
+						if i > 0 {
+							promoted := make([]openAIAccountCandidateScore, 0, len(selectionOrder))
+							promoted = append(promoted, c)
+							promoted = append(promoted, selectionOrder[:i]...)
+							promoted = append(promoted, selectionOrder[i+1:]...)
+							selectionOrder = promoted
+						}
+						moved = true
+						break
+					}
+				}
+				if moved {
+					break
+				}
+			}
+		}
+		if len(staleSnapshotCompactRetry) > 0 {
+			selectionOrder = append(selectionOrder, staleSnapshotCompactRetry...)
+		}
+		plan.candidates = candidates
+		plan.topK = len(candidates)
+		plan.selectionOrder = selectionOrder
+		return plan
+	}
+
+	weights := s.service.openAIWSSchedulerWeightsForRequest(ctx)
 	upstreamCostFactors := map[int64]float64(nil)
 	if req.UseUpstreamTokenCost && weights.UpstreamCost > 0 {
 		accounts := make([]*Account, 0, len(candidates))

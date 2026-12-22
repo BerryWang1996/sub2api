@@ -1213,17 +1213,52 @@ func (s *OpenAIGatewayService) selectBestAccount(ctx context.Context, groupID *i
 	if preferLowUpstreamRate {
 		rateOrder = newOpenAILegacyUpstreamRateOrder(eligible, time.Now(), s.openAIOAuthSchedulingRateMultiplier(ctx))
 	}
-	sort.SliceStable(eligible, func(i, j int) bool {
-		a, b := eligible[i], eligible[j]
-		if requireCompact && compactTiers[a.ID] != compactTiers[b.ID] {
-			return compactTiers[a.ID] > compactTiers[b.ID]
+	smartMode, smartCfg := s.effectiveSmartRouting(ctx, groupID)
+	if IsSmartRoutingMode(smartMode) {
+		eligible = OrderAccountsBySmartRouting(eligible, requestedModel, smartMode, smartCfg, s.smartRoutingUsageCache, false, time.Now())
+		if rateOrder.enabled {
+			sort.SliceStable(eligible, func(i, j int) bool {
+				return rateOrder.compare(eligible[i], eligible[j]) < 0
+			})
 		}
-		if rateCmp := rateOrder.compare(a, b); rateCmp != 0 {
-			return rateCmp < 0
+		if requireCompact {
+			sort.SliceStable(eligible, func(i, j int) bool {
+				return compactTiers[eligible[i].ID] > compactTiers[eligible[j].ID]
+			})
 		}
-		return s.isBetterAccount(a, b)
-	})
+	} else {
+		sort.SliceStable(eligible, func(i, j int) bool {
+			a, b := eligible[i], eligible[j]
+			if requireCompact && compactTiers[a.ID] != compactTiers[b.ID] {
+				return compactTiers[a.ID] > compactTiers[b.ID]
+			}
+			if rateCmp := rateOrder.compare(a, b); rateCmp != 0 {
+				return rateCmp < 0
+			}
+			return s.isBetterAccount(a, b)
+		})
+	}
 	return eligible[0], compactBlocked, filterStats
+}
+
+// SetSmartRoutingUsageCache attaches an optional read-only Antigravity quota cache for smart routing.
+func (s *OpenAIGatewayService) SetSmartRoutingUsageCache(reader AntigravityCachedQuotaReader) {
+	if s != nil {
+		s.smartRoutingUsageCache = reader
+	}
+}
+
+func (s *OpenAIGatewayService) effectiveSmartRouting(ctx context.Context, groupID *int64) (string, SmartRoutingConfig) {
+	cfg := DefaultSmartRoutingConfig()
+	if s != nil {
+		if s.settingService != nil {
+			cfg = s.settingService.GetSmartRoutingConfig(ctx)
+		} else if s.rateLimitService != nil {
+			cfg = s.rateLimitService.GetSmartRoutingConfig(ctx)
+		}
+	}
+	grp := resolveGroupFromContextOrRepo(ctx, groupID, s.compositeRouteGroupRepository())
+	return ResolveEffectiveRoutingStrategy(grp, cfg), cfg
 }
 
 // isBetterAccount 判断 candidate 是否比 current 更优。
@@ -1461,6 +1496,7 @@ func (s *OpenAIGatewayService) selectAccountWithLoadAwareness(ctx context.Contex
 	if preferLowUpstreamRate {
 		rateOrder = newOpenAILegacyUpstreamRateOrder(candidates, time.Now(), s.openAIOAuthSchedulingRateMultiplier(ctx))
 	}
+	smartMode, smartCfg := s.effectiveSmartRouting(ctx, groupID)
 
 	accountLoads := make([]AccountWithConcurrency, 0, len(candidates))
 	for _, acc := range candidates {
@@ -1489,26 +1525,30 @@ func (s *OpenAIGatewayService) selectAccountWithLoadAwareness(ctx context.Contex
 			return nil, false, nil
 		}
 
-		sort.SliceStable(available, func(i, j int) bool {
-			a, b := available[i], available[j]
-			if a.account.Priority != b.account.Priority {
-				return a.account.Priority < b.account.Priority
-			}
-			if a.loadInfo.LoadRate != b.loadInfo.LoadRate {
-				return a.loadInfo.LoadRate < b.loadInfo.LoadRate
-			}
-			switch {
-			case a.account.LastUsedAt == nil && b.account.LastUsedAt != nil:
-				return true
-			case a.account.LastUsedAt != nil && b.account.LastUsedAt == nil:
-				return false
-			case a.account.LastUsedAt == nil && b.account.LastUsedAt == nil:
-				return false
-			default:
-				return a.account.LastUsedAt.Before(*b.account.LastUsedAt)
-			}
-		})
-		shuffleWithinSortGroups(available)
+		if IsSmartRoutingMode(smartMode) {
+			available = OrderAccountWithLoadBySmartRouting(available, requestedModel, smartMode, smartCfg, s.smartRoutingUsageCache, false, time.Now())
+		} else {
+			sort.SliceStable(available, func(i, j int) bool {
+				a, b := available[i], available[j]
+				if a.account.Priority != b.account.Priority {
+					return a.account.Priority < b.account.Priority
+				}
+				if a.loadInfo.LoadRate != b.loadInfo.LoadRate {
+					return a.loadInfo.LoadRate < b.loadInfo.LoadRate
+				}
+				switch {
+				case a.account.LastUsedAt == nil && b.account.LastUsedAt != nil:
+					return true
+				case a.account.LastUsedAt != nil && b.account.LastUsedAt == nil:
+					return false
+				case a.account.LastUsedAt == nil && b.account.LastUsedAt == nil:
+					return false
+				default:
+					return a.account.LastUsedAt.Before(*b.account.LastUsedAt)
+				}
+			})
+			shuffleWithinSortGroups(available)
+		}
 		if rateOrder.enabled {
 			sort.SliceStable(available, func(i, j int) bool {
 				return rateOrder.compare(available[i].account, available[j].account) < 0
@@ -1564,7 +1604,11 @@ func (s *OpenAIGatewayService) selectAccountWithLoadAwareness(ctx context.Contex
 	loadMap, err := s.concurrencyService.GetAccountsLoadBatch(ctx, accountLoads)
 	if err != nil {
 		ordered := append([]*Account(nil), candidates...)
-		sortAccountsByPriorityAndLastUsed(ordered, false)
+		if IsSmartRoutingMode(smartMode) {
+			ordered = OrderAccountsBySmartRouting(ordered, requestedModel, smartMode, smartCfg, s.smartRoutingUsageCache, false, time.Now())
+		} else {
+			sortAccountsByPriorityAndLastUsed(ordered, false)
+		}
 		if rateOrder.enabled {
 			sort.SliceStable(ordered, func(i, j int) bool {
 				return rateOrder.compare(ordered[i], ordered[j]) < 0
@@ -1614,7 +1658,11 @@ func (s *OpenAIGatewayService) selectAccountWithLoadAwareness(ctx context.Contex
 	}
 
 	// ============ Layer 3: Fallback wait ============
-	sortAccountsByPriorityAndLastUsed(candidates, false)
+	if IsSmartRoutingMode(smartMode) {
+		candidates = OrderAccountsBySmartRouting(candidates, requestedModel, smartMode, smartCfg, s.smartRoutingUsageCache, false, time.Now())
+	} else {
+		sortAccountsByPriorityAndLastUsed(candidates, false)
+	}
 	if rateOrder.enabled {
 		sort.SliceStable(candidates, func(i, j int) bool {
 			return rateOrder.compare(candidates[i], candidates[j]) < 0

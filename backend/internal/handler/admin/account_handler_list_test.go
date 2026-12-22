@@ -405,3 +405,88 @@ func TestAccountHandlerListSchedulerScoreIgnoresPagination(t *testing.T) {
 	require.Less(t, payload.Data.Items[0].SchedulerScore.BaseScore, 3.75)
 	require.Empty(t, payload.Data.Items[0].SchedulerScores)
 }
+
+func TestAccountHandlerListReturnsSmartRoutingScoreForNonOpenAI(t *testing.T) {
+	router, adminSvc := setupAccountListRouter()
+	now := time.Now().UTC()
+	groupID := int64(88)
+	soonReset := now.Add(25 * time.Minute)
+	laterReset := now.Add(4 * time.Hour)
+	smartGroup := &service.Group{
+		ID:              groupID,
+		Name:            "claude-smart",
+		Platform:        service.PlatformAnthropic,
+		RoutingStrategy: service.RoutingStrategySmartWithinPriority,
+	}
+	adminSvc.accounts = []service.Account{
+		{
+			ID:               401,
+			Name:             "claude-soon-reset",
+			Platform:         service.PlatformAnthropic,
+			Type:             service.AccountTypeOAuth,
+			Status:           service.StatusActive,
+			Schedulable:      true,
+			Concurrency:      5,
+			Priority:         1,
+			SessionWindowEnd: &soonReset,
+			Extra: map[string]any{
+				"session_window_utilization": 0.4,
+				"passive_usage_5h_reset":     soonReset.Format(time.RFC3339),
+			},
+			GroupIDs:  []int64{groupID},
+			Groups:    []*service.Group{smartGroup},
+			CreatedAt: now,
+			UpdatedAt: now,
+		},
+		{
+			ID:               402,
+			Name:             "claude-later-reset",
+			Platform:         service.PlatformAnthropic,
+			Type:             service.AccountTypeOAuth,
+			Status:           service.StatusActive,
+			Schedulable:      true,
+			Concurrency:      5,
+			Priority:         1,
+			SessionWindowEnd: &laterReset,
+			Extra: map[string]any{
+				"session_window_utilization": 0.4,
+				"passive_usage_5h_reset":     laterReset.Format(time.RFC3339),
+			},
+			GroupIDs:  []int64{groupID},
+			Groups:    []*service.Group{smartGroup},
+			CreatedAt: now,
+			UpdatedAt: now,
+		},
+	}
+
+	rec := httptest.NewRecorder()
+	req := httptest.NewRequest(http.MethodGet, "/api/v1/admin/accounts?page=1&page_size=20&platform=anthropic&include_scheduler_score=1", nil)
+	router.ServeHTTP(rec, req)
+	require.Equal(t, http.StatusOK, rec.Code)
+
+	var payload struct {
+		Data struct {
+			Items []struct {
+				ID             int64 `json:"id"`
+				SchedulerScore *struct {
+					BaseScore   float64  `json:"base_score"`
+					SmartMode   string   `json:"smart_mode"`
+					SmartScore  *float64 `json:"smart_score"`
+					SmartReason string   `json:"smart_reason"`
+					SmartWindow string   `json:"smart_window"`
+				} `json:"scheduler_score"`
+			} `json:"items"`
+		} `json:"data"`
+	}
+	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &payload))
+	require.Len(t, payload.Data.Items, 2)
+	soon := payload.Data.Items[0]
+	later := payload.Data.Items[1]
+	require.NotNil(t, soon.SchedulerScore)
+	require.NotNil(t, later.SchedulerScore)
+	require.Equal(t, service.RoutingStrategySmartWithinPriority, soon.SchedulerScore.SmartMode)
+	require.NotNil(t, soon.SchedulerScore.SmartScore)
+	require.Greater(t, *soon.SchedulerScore.SmartScore, *later.SchedulerScore.SmartScore)
+	require.Equal(t, "5h", soon.SchedulerScore.SmartWindow)
+	require.Contains(t, soon.SchedulerScore.SmartReason, "5h剩60%")
+}

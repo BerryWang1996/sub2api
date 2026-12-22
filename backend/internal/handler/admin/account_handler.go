@@ -333,6 +333,14 @@ type AccountSchedulerScore struct {
 	StickyScore           float64 `json:"sticky_score"`
 	StickyScoreInfinity   bool    `json:"sticky_score_infinity"`
 	StickyWeightedEnabled bool    `json:"sticky_weighted_enabled"`
+	// 全平台智能路由得分与原因（当全局或分组启用智能路由时填充）
+	SmartMode           string   `json:"smart_mode,omitempty"`
+	SmartScore          *float64 `json:"smart_score,omitempty"`
+	SmartReason         string   `json:"smart_reason,omitempty"`
+	SmartWindow         string   `json:"smart_window,omitempty"`
+	SmartRemainingPct   *float64 `json:"smart_remaining_pct,omitempty"`
+	SmartResetInSeconds *int64   `json:"smart_reset_in_seconds,omitempty"`
+	SmartColdDeferred   bool     `json:"smart_cold_deferred,omitempty"`
 }
 
 type AccountSchedulerGroupScore struct {
@@ -640,6 +648,200 @@ func (h *AccountHandler) listAccountSchedulerScoreFilterPool(
 	return accounts
 }
 
+// enrichSmartRoutingSchedulerScores 为当前页处于智能路由模式下的各平台账号填充智能得分与命中原因。
+// 当全局与分组均为 classic priority 模式时立即返回，保持零额外开销且完全兼容既有 OpenAI 高级调度分数。
+func (h *AccountHandler) enrichSmartRoutingSchedulerScores(
+	ctx context.Context,
+	accounts []service.Account,
+	filteredGroupID int64,
+	baseScores map[int64]*AccountSchedulerScore,
+	groupScores map[int64][]AccountSchedulerGroupScore,
+) (map[int64]*AccountSchedulerScore, map[int64][]AccountSchedulerGroupScore) {
+	if len(accounts) == 0 {
+		return baseScores, groupScores
+	}
+
+	smartCfg := service.DefaultSmartRoutingConfig()
+	if h.rateLimitService != nil {
+		smartCfg = h.rateLimitService.GetSmartRoutingConfig(ctx)
+	}
+	globalSmart := service.IsSmartRoutingMode(smartCfg.DefaultMode)
+
+	// 收集当前页涉及的分组策略覆盖（避免在全 priority 模式下产生不必要查询）
+	groupByID := make(map[int64]*service.Group)
+	missingGroupIDs := false
+	for i := range accounts {
+		acc := &accounts[i]
+		for _, g := range acc.Groups {
+			if g != nil && g.ID > 0 {
+				groupByID[g.ID] = g
+			}
+		}
+		for _, ag := range acc.AccountGroups {
+			if ag.Group != nil && ag.Group.ID > 0 {
+				groupByID[ag.Group.ID] = ag.Group
+			}
+		}
+		for _, gid := range acc.GroupIDs {
+			if gid > 0 {
+				if _, ok := groupByID[gid]; !ok {
+					missingGroupIDs = true
+				}
+			}
+		}
+	}
+	if filteredGroupID > 0 {
+		if _, ok := groupByID[filteredGroupID]; !ok && h.adminService != nil {
+			if grp, err := h.adminService.GetGroup(ctx, filteredGroupID); err == nil && grp != nil {
+				groupByID[grp.ID] = grp
+			}
+		}
+	} else if missingGroupIDs && h.adminService != nil {
+		if allGroups, err := h.adminService.GetAllGroupsIncludingInactive(ctx); err == nil {
+			for i := range allGroups {
+				g := allGroups[i]
+				if g.ID > 0 {
+					groupByID[g.ID] = &g
+				}
+			}
+		}
+	}
+
+	resolveAccountSmartMode := func(acc *service.Account) string {
+		if filteredGroupID > 0 {
+			return service.ResolveEffectiveRoutingStrategy(groupByID[filteredGroupID], smartCfg)
+		}
+		// 优先识别账号所属分组中显式配置的智能路由模式；若均继承则使用全局默认模式。
+		hasNonInherit := false
+		for _, gid := range acc.GroupIDs {
+			if g := groupByID[gid]; g != nil {
+				s := service.NormalizeGroupRoutingStrategy(g.RoutingStrategy)
+				if service.IsSmartRoutingMode(s) {
+					return s
+				}
+				if s != service.RoutingStrategyInherit {
+					hasNonInherit = true
+				}
+			}
+		}
+		if globalSmart {
+			return smartCfg.DefaultMode
+		}
+		if hasNonInherit {
+			return service.RoutingStrategyPriority
+		}
+		return smartCfg.DefaultMode
+	}
+
+	type poolKey struct {
+		platform string
+		mode     string
+	}
+	pools := make(map[poolKey][]*service.Account)
+	allSmartAccounts := make([]*service.Account, 0, len(accounts))
+	for i := range accounts {
+		acc := &accounts[i]
+		mode := resolveAccountSmartMode(acc)
+		if !service.IsSmartRoutingMode(mode) {
+			continue
+		}
+		key := poolKey{platform: acc.Platform, mode: mode}
+		pools[key] = append(pools[key], acc)
+		allSmartAccounts = append(allSmartAccounts, acc)
+	}
+	if len(allSmartAccounts) == 0 {
+		return baseScores, groupScores
+	}
+
+	loadMap := h.fetchOpenAIAccountLoadMap(ctx, allSmartAccounts)
+	var agReader service.AntigravityCachedQuotaReader
+	if h.accountUsageService != nil {
+		agReader = h.accountUsageService
+	}
+	now := time.Now()
+
+	if baseScores == nil {
+		baseScores = make(map[int64]*AccountSchedulerScore, len(allSmartAccounts))
+	}
+	smartResultByID := make(map[int64]service.SmartRoutingAccountScore, len(allSmartAccounts))
+	for key, pool := range pools {
+		scores := service.EvaluateSmartRoutingCandidates(pool, loadMap, "", key.mode, smartCfg, agReader, now)
+		for accountID, ss := range scores {
+			smartResultByID[accountID] = ss
+			scoreVal := ss.Score
+			var remPctPtr *float64
+			if ss.WinningWindow != "" {
+				v := ss.WinningRemainingPct
+				remPctPtr = &v
+			} else if ss.EffectiveRemainingPct >= 0 {
+				v := ss.EffectiveRemainingPct
+				remPctPtr = &v
+			}
+			var resetSecPtr *int64
+			if ss.WinningResetInSeconds >= 0 {
+				v := ss.WinningResetInSeconds
+				resetSecPtr = &v
+			}
+
+			existing := baseScores[accountID]
+			if existing == nil {
+				baseScores[accountID] = &AccountSchedulerScore{
+					BaseScore:           scoreVal,
+					SmartMode:           ss.Mode,
+					SmartScore:          &scoreVal,
+					SmartReason:         ss.ReasonSummary,
+					SmartWindow:         ss.WinningWindow,
+					SmartRemainingPct:   remPctPtr,
+					SmartResetInSeconds: resetSecPtr,
+					SmartColdDeferred:   ss.IsColdDeferred,
+				}
+			} else {
+				existing.SmartMode = ss.Mode
+				existing.SmartScore = &scoreVal
+				existing.SmartReason = ss.ReasonSummary
+				existing.SmartWindow = ss.WinningWindow
+				existing.SmartRemainingPct = remPctPtr
+				existing.SmartResetInSeconds = resetSecPtr
+				existing.SmartColdDeferred = ss.IsColdDeferred
+			}
+		}
+	}
+
+	// 同步补充 OpenAI 分组级分数条目上的智能路由原因，确保展开分组分数时也能看到智能评分说明
+	for accountID, entries := range groupScores {
+		ss, ok := smartResultByID[accountID]
+		if !ok {
+			continue
+		}
+		scoreVal := ss.Score
+		var remPctPtr *float64
+		if ss.WinningWindow != "" {
+			v := ss.WinningRemainingPct
+			remPctPtr = &v
+		} else if ss.EffectiveRemainingPct >= 0 {
+			v := ss.EffectiveRemainingPct
+			remPctPtr = &v
+		}
+		var resetSecPtr *int64
+		if ss.WinningResetInSeconds >= 0 {
+			v := ss.WinningResetInSeconds
+			resetSecPtr = &v
+		}
+		for i := range entries {
+			entries[i].SmartMode = ss.Mode
+			entries[i].SmartScore = &scoreVal
+			entries[i].SmartReason = ss.ReasonSummary
+			entries[i].SmartWindow = ss.WinningWindow
+			entries[i].SmartRemainingPct = remPctPtr
+			entries[i].SmartResetInSeconds = resetSecPtr
+			entries[i].SmartColdDeferred = ss.IsColdDeferred
+		}
+		groupScores[accountID] = entries
+	}
+
+	return baseScores, groupScores
+}
+
 // List handles listing all accounts with pagination
 // GET /api/v1/admin/accounts
 func (h *AccountHandler) List(c *gin.Context) {
@@ -725,6 +927,9 @@ func (h *AccountHandler) List(c *gin.Context) {
 	if includeSchedulerScore && pageHasOpenAIAccounts {
 		schedulerFilterPool := h.listAccountSchedulerScoreFilterPool(c.Request.Context(), platform, accountType, status, search, groupID, privacyMode)
 		schedulerScores, schedulerGroupScores = h.buildOpenAIAccountSchedulerScores(c.Request.Context(), accounts, schedulerFilterPool)
+	}
+	if includeSchedulerScore && len(accounts) > 0 {
+		schedulerScores, schedulerGroupScores = h.enrichSmartRoutingSchedulerScores(c.Request.Context(), accounts, groupID, schedulerScores, schedulerGroupScores)
 	}
 
 	// 始终获取并发数（Redis ZCARD，极低开销）

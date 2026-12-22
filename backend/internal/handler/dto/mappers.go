@@ -168,6 +168,7 @@ func GroupFromServiceAdmin(g *service.Group) *AdminGroup {
 		RateLimitedAccountCount:     g.RateLimitedAccountCount,
 		CompositeRouteCount:         g.CompositeRouteCount,
 		SortOrder:                   g.SortOrder,
+		RoutingStrategy:             service.NormalizeGroupRoutingStrategy(g.RoutingStrategy),
 	}
 	if len(g.AccountGroups) > 0 {
 		out.AccountGroups = make([]AccountGroup, 0, len(g.AccountGroups))

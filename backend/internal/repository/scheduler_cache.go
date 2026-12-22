@@ -1681,13 +1681,18 @@ func filterSchedulerExtra(extra map[string]any) map[string]any {
 		return nil
 	}
 	keys := []string{
-		// Anthropic shared-window and Fable-only threshold checks run on this
+		// Anthropic shared-window and Fable-only threshold/smart-routing checks run on this
 		// projection. UpdateExtra refreshes both payloads without a bucket rebuild.
 		"session_window_utilization",
+		"passive_usage_5h_reset",
+		"passive_usage_5h_sampled_at",
 		"passive_usage_7d_utilization",
 		"passive_usage_7d_reset",
+		"passive_usage_7d_sampled_at",
 		"passive_usage_7d_oi_utilization",
 		"passive_usage_7d_oi_reset",
+		"passive_usage_7d_oi_sampled_at",
+		"passive_usage_sampled_at",
 		"quota_limit",
 		"quota_used",
 		"quota_daily_limit",
@@ -1752,6 +1757,14 @@ func filterSchedulerExtra(extra map[string]any) map[string]any {
 		"codex_7d_reset_at",
 		"codex_5h_reset_after_seconds",
 		"codex_7d_reset_after_seconds",
+		"codex_5h_observed_at",
+		"codex_7d_observed_at",
+		"codex_primary_used_percent",
+		"codex_secondary_used_percent",
+		"codex_primary_window_minutes",
+		"codex_secondary_window_minutes",
+		"codex_primary_reset_after_seconds",
+		"codex_secondary_reset_after_seconds",
 		"codex_usage_updated_at",
 		"auto_pause_5h_threshold",
 		"auto_pause_7d_threshold",
@@ -1771,6 +1784,15 @@ func filterSchedulerExtra(extra map[string]any) map[string]any {
 		service.GrokMediaEligibleExtraKey,
 		"grok_billing_snapshot",
 		"grok_usage_snapshot",
+		"grok_sched_utilization",
+		"grok_sched_reset_at",
+		// 国产 Coding Plan 5h / weekly / monthly 窗口快照（供全平台智能路由读取）
+		"kimi_5h_used_percent", "kimi_5h_reset_at", "kimi_weekly_used_percent", "kimi_weekly_reset_at", "kimi_monthly_used_percent", "kimi_monthly_reset_at", "kimi_usage_updated_at",
+		"zhipu_5h_used_percent", "zhipu_5h_reset_at", "zhipu_weekly_used_percent", "zhipu_weekly_reset_at", "zhipu_usage_updated_at",
+		"minimax_5h_used_percent", "minimax_5h_reset_at", "minimax_weekly_used_percent", "minimax_weekly_reset_at", "minimax_usage_updated_at",
+		"opencode_go_5h_used_percent", "opencode_go_5h_reset_at", "opencode_go_weekly_used_percent", "opencode_go_weekly_reset_at", "opencode_go_monthly_used_percent", "opencode_go_monthly_reset_at", "opencode_go_usage_updated_at",
+		"command_code_5h_used_percent", "command_code_5h_reset_at", "command_code_weekly_used_percent", "command_code_weekly_reset_at", "command_code_monthly_used_percent", "command_code_monthly_reset_at", "command_code_usage_updated_at",
+		"cline_5h_used_percent", "cline_5h_reset_at", "cline_weekly_used_percent", "cline_weekly_reset_at", "cline_usage_updated_at",
 	}
 	filtered := make(map[string]any)
 	for _, key := range keys {

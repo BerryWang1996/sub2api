@@ -5057,6 +5057,131 @@
                 </div>
               </div>
 
+              <!-- 全平台智能路由策略（Barry fork） -->
+              <div
+                class="space-y-4 border-t border-gray-100 pt-5 dark:border-dark-700"
+                data-testid="smart-routing-settings-section"
+              >
+                <div>
+                  <h3 class="text-sm font-semibold text-gray-900 dark:text-white">
+                    {{ t("admin.settings.scheduling.smartRoutingTitle") }}
+                  </h3>
+                  <p class="mt-0.5 text-xs text-gray-500 dark:text-gray-400">
+                    {{ t("admin.settings.scheduling.smartRoutingDescription") }}
+                  </p>
+                </div>
+
+                <div class="grid grid-cols-1 gap-4 lg:grid-cols-3">
+                  <div>
+                    <label
+                      class="block text-sm font-medium text-gray-700 dark:text-gray-300"
+                      for="smart-routing-default-mode"
+                    >
+                      {{ t("admin.settings.scheduling.smartRoutingDefaultMode") }}
+                    </label>
+                    <select
+                      id="smart-routing-default-mode"
+                      v-model="form.smart_routing_default_mode"
+                      class="input mt-1.5"
+                      data-testid="smart-routing-default-mode"
+                    >
+                      <option value="priority">
+                        {{ t("admin.settings.scheduling.smartRoutingModes.priority") }}
+                      </option>
+                      <option value="smart_within_priority">
+                        {{ t("admin.settings.scheduling.smartRoutingModes.smartWithinPriority") }}
+                      </option>
+                      <option value="smart_global">
+                        {{ t("admin.settings.scheduling.smartRoutingModes.smartGlobal") }}
+                      </option>
+                    </select>
+                    <p class="mt-1 text-xs text-gray-500 dark:text-gray-400">
+                      {{ t("admin.settings.scheduling.smartRoutingDefaultModeHint") }}
+                    </p>
+                  </div>
+
+                  <div>
+                    <label
+                      class="block text-sm font-medium text-gray-700 dark:text-gray-300"
+                      for="smart-routing-global-priority-weight"
+                    >
+                      {{ t("admin.settings.scheduling.smartRoutingGlobalPriorityWeight") }}
+                    </label>
+                    <input
+                      id="smart-routing-global-priority-weight"
+                      v-model.number="form.smart_routing_global_priority_weight"
+                      type="number"
+                      min="0"
+                      max="5"
+                      step="0.05"
+                      class="input mt-1.5"
+                      data-testid="smart-routing-global-priority-weight"
+                    />
+                    <p class="mt-1 text-xs text-gray-500 dark:text-gray-400">
+                      {{ t("admin.settings.scheduling.smartRoutingGlobalPriorityWeightHint") }}
+                    </p>
+                  </div>
+
+                  <div>
+                    <label
+                      class="block text-sm font-medium text-gray-700 dark:text-gray-300"
+                      for="smart-routing-load-weight"
+                    >
+                      {{ t("admin.settings.scheduling.smartRoutingLoadWeight") }}
+                    </label>
+                    <input
+                      id="smart-routing-load-weight"
+                      v-model.number="form.smart_routing_load_weight"
+                      type="number"
+                      min="0"
+                      max="2"
+                      step="0.05"
+                      class="input mt-1.5"
+                      data-testid="smart-routing-load-weight"
+                    />
+                    <p class="mt-1 text-xs text-gray-500 dark:text-gray-400">
+                      {{ t("admin.settings.scheduling.smartRoutingLoadWeightHint") }}
+                    </p>
+                  </div>
+                </div>
+
+                <div class="grid grid-cols-1 gap-4 lg:grid-cols-2">
+                  <div
+                    class="flex items-center justify-between gap-4 rounded-lg border border-gray-200 p-3.5 dark:border-dark-700"
+                  >
+                    <div class="min-w-0">
+                      <label class="text-sm font-medium text-gray-700 dark:text-gray-300">
+                        {{ t("admin.settings.scheduling.smartRoutingColdWindowDeferral") }}
+                      </label>
+                      <p class="mt-0.5 text-xs text-gray-500 dark:text-gray-400">
+                        {{ t("admin.settings.scheduling.smartRoutingColdWindowDeferralHint") }}
+                      </p>
+                    </div>
+                    <Toggle
+                      v-model="form.smart_routing_cold_window_deferral"
+                      data-testid="smart-routing-cold-window-deferral-toggle"
+                    />
+                  </div>
+
+                  <div
+                    class="flex items-center justify-between gap-4 rounded-lg border border-gray-200 p-3.5 dark:border-dark-700"
+                  >
+                    <div class="min-w-0">
+                      <label class="text-sm font-medium text-gray-700 dark:text-gray-300">
+                        {{ t("admin.settings.scheduling.smartRoutingPreferPeriodicOverPayg") }}
+                      </label>
+                      <p class="mt-0.5 text-xs text-gray-500 dark:text-gray-400">
+                        {{ t("admin.settings.scheduling.smartRoutingPreferPeriodicOverPaygHint") }}
+                      </p>
+                    </div>
+                    <Toggle
+                      v-model="form.smart_routing_prefer_periodic_over_payg"
+                      data-testid="smart-routing-prefer-periodic-toggle"
+                    />
+                  </div>
+                </div>
+              </div>
+
               <div
                 v-if="!form.openai_advanced_scheduler_enabled"
                 class="flex items-center justify-between border-t border-gray-100 pt-5 dark:border-dark-700"
@@ -9781,6 +9906,11 @@ const form = reactive<SettingsForm>({
   default_balance: 0,
   default_platform_quotas: normalizePlatformQuotasMap() as DefaultPlatformQuotasMap,
   account_scheduling_thresholds: normalizeAccountSchedulingThresholdsMap(),
+  smart_routing_default_mode: "priority",
+  smart_routing_global_priority_weight: 0.35,
+  smart_routing_load_weight: 0.25,
+  smart_routing_cold_window_deferral: true,
+  smart_routing_prefer_periodic_over_payg: true,
   affiliate_rebate_rate: 20,
   affiliate_rebate_freeze_hours: 0,
   affiliate_rebate_duration_days: 0,
@@ -11115,6 +11245,22 @@ async function loadSettings() {
     form.account_scheduling_thresholds = normalizeAccountSchedulingThresholdsMap(
       settings.account_scheduling_thresholds,
     );
+    form.smart_routing_default_mode =
+      settings.smart_routing_default_mode || "priority";
+    form.smart_routing_global_priority_weight =
+      typeof settings.smart_routing_global_priority_weight === "number" &&
+      Number.isFinite(settings.smart_routing_global_priority_weight)
+        ? settings.smart_routing_global_priority_weight
+        : 0.35;
+    form.smart_routing_load_weight =
+      typeof settings.smart_routing_load_weight === "number" &&
+      Number.isFinite(settings.smart_routing_load_weight)
+        ? settings.smart_routing_load_weight
+        : 0.25;
+    form.smart_routing_cold_window_deferral =
+      settings.smart_routing_cold_window_deferral ?? true;
+    form.smart_routing_prefer_periodic_over_payg =
+      settings.smart_routing_prefer_periodic_over_payg ?? true;
     form.backend_mode_enabled = settings.backend_mode_enabled;
     form.default_subscriptions = normalizeDefaultSubscriptionSettings(
       settings.default_subscriptions,
@@ -11840,6 +11986,23 @@ async function saveSettings() {
     payload.account_scheduling_thresholds = sanitizeAccountSchedulingThresholdsMap(
       form.account_scheduling_thresholds,
     );
+    payload.smart_routing_default_mode = form.smart_routing_default_mode || "priority";
+    payload.smart_routing_global_priority_weight = Number.isFinite(
+      Number(form.smart_routing_global_priority_weight),
+    )
+      ? Math.min(5, Math.max(0, Number(form.smart_routing_global_priority_weight)))
+      : 0.35;
+    payload.smart_routing_load_weight = Number.isFinite(
+      Number(form.smart_routing_load_weight),
+    )
+      ? Math.min(2, Math.max(0, Number(form.smart_routing_load_weight)))
+      : 0.25;
+    payload.smart_routing_cold_window_deferral = Boolean(
+      form.smart_routing_cold_window_deferral,
+    );
+    payload.smart_routing_prefer_periodic_over_payg = Boolean(
+      form.smart_routing_prefer_periodic_over_payg,
+    );
     appendAuthSourceDefaultsToUpdateRequest(payload, authSourceDefaults);
 
     for (const [key, saved] of savedSecuritySwitches) {
@@ -11866,6 +12029,22 @@ async function saveSettings() {
     form.account_scheduling_thresholds = normalizeAccountSchedulingThresholdsMap(
       updated.account_scheduling_thresholds,
     );
+    form.smart_routing_default_mode =
+      updated.smart_routing_default_mode || "priority";
+    form.smart_routing_global_priority_weight =
+      typeof updated.smart_routing_global_priority_weight === "number" &&
+      Number.isFinite(updated.smart_routing_global_priority_weight)
+        ? updated.smart_routing_global_priority_weight
+        : 0.35;
+    form.smart_routing_load_weight =
+      typeof updated.smart_routing_load_weight === "number" &&
+      Number.isFinite(updated.smart_routing_load_weight)
+        ? updated.smart_routing_load_weight
+        : 0.25;
+    form.smart_routing_cold_window_deferral =
+      updated.smart_routing_cold_window_deferral ?? true;
+    form.smart_routing_prefer_periodic_over_payg =
+      updated.smart_routing_prefer_periodic_over_payg ?? true;
     registrationEmailSuffixWhitelistTags.value =
       normalizeRegistrationEmailSuffixDomains(
         updated.registration_email_suffix_whitelist,

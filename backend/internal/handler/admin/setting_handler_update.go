@@ -382,6 +382,13 @@ type UpdateSettingsRequest struct {
 	// 各平台账号自动停调阈值（整体替换语义：nil = 不修改，non-nil = 整体覆盖）。
 	AccountSchedulingThresholds map[string]int `json:"account_scheduling_thresholds"`
 
+	// 全平台智能路由策略配置（指针语义：省略 = 保持现值）
+	SmartRoutingDefaultMode            *string  `json:"smart_routing_default_mode"`
+	SmartRoutingGlobalPriorityWeight   *float64 `json:"smart_routing_global_priority_weight"`
+	SmartRoutingLoadWeight             *float64 `json:"smart_routing_load_weight"`
+	SmartRoutingColdWindowDeferral     *bool    `json:"smart_routing_cold_window_deferral"`
+	SmartRoutingPreferPeriodicOverPayg *bool    `json:"smart_routing_prefer_periodic_over_payg"`
+
 	// auth-source 层 platform quota 覆盖（override 语义：nil = 不修改，non-nil = 整体覆盖该 source 的 quota 配置）。
 	AuthSourceEmailPlatformQuotas    map[string]*service.DefaultPlatformQuotaSetting `json:"auth_source_default_email_platform_quotas"`
 	AuthSourceLinuxDoPlatformQuotas  map[string]*service.DefaultPlatformQuotaSetting `json:"auth_source_default_linuxdo_platform_quotas"`
@@ -1528,6 +1535,21 @@ func (h *SettingHandler) UpdateSettings(c *gin.Context) {
 		return
 	}
 
+	if req.SmartRoutingDefaultMode != nil {
+		if err := service.ValidateGlobalSmartRoutingMode(*req.SmartRoutingDefaultMode); err != nil {
+			response.BadRequest(c, err.Error())
+			return
+		}
+	}
+	if req.SmartRoutingGlobalPriorityWeight != nil && (*req.SmartRoutingGlobalPriorityWeight < 0 || *req.SmartRoutingGlobalPriorityWeight > 5.0) {
+		response.BadRequest(c, "smart_routing_global_priority_weight must be between 0 and 5")
+		return
+	}
+	if req.SmartRoutingLoadWeight != nil && (*req.SmartRoutingLoadWeight < 0 || *req.SmartRoutingLoadWeight > 2.0) {
+		response.BadRequest(c, "smart_routing_load_weight must be between 0 and 2")
+		return
+	}
+
 	settings := &service.SystemSettings{
 		// 系统全局 platform quota 默认值（整体替换语义）
 		DefaultPlatformQuotas:       req.DefaultPlatformQuotas,
@@ -2046,6 +2068,16 @@ func (h *SettingHandler) UpdateSettings(c *gin.Context) {
 			}
 			return previousSettings.CyberSessionBlockTTLSeconds
 		}(),
+		SmartRoutingDefaultMode: func() string {
+			if req.SmartRoutingDefaultMode != nil {
+				return service.NormalizeGlobalSmartRoutingMode(*req.SmartRoutingDefaultMode)
+			}
+			return previousSettings.SmartRoutingDefaultMode
+		}(),
+		SmartRoutingGlobalPriorityWeight: float64ValueOrDefault(req.SmartRoutingGlobalPriorityWeight, previousSettings.SmartRoutingGlobalPriorityWeight),
+		SmartRoutingLoadWeight:           float64ValueOrDefault(req.SmartRoutingLoadWeight, previousSettings.SmartRoutingLoadWeight),
+		SmartRoutingColdWindowDeferral:   boolValueOrDefault(req.SmartRoutingColdWindowDeferral, previousSettings.SmartRoutingColdWindowDeferral),
+		SmartRoutingPreferPeriodicOverPayg: boolValueOrDefault(req.SmartRoutingPreferPeriodicOverPayg, previousSettings.SmartRoutingPreferPeriodicOverPayg),
 	}
 
 	// req.AuthSourceXxxPlatformQuotas 为 nil 表示本次请求未包含该 source 的 quota 配置（保留 previousAuthSourceDefaults 中的值）；
@@ -2464,8 +2496,13 @@ func (h *SettingHandler) UpdateSettings(c *gin.Context) {
 		CyberSessionBlockEnabled:    updatedSettings.CyberSessionBlockEnabled,
 		CyberPolicyUserAllowlist:    updatedSettings.CyberPolicyUserAllowlist,
 		CyberSessionBlockTTLSeconds: updatedSettings.CyberSessionBlockTTLSeconds,
-		AccountSchedulingThresholds: updatedSettings.AccountSchedulingThresholds,
-		AllowUserViewErrorRequests:  updatedSettings.AllowUserViewErrorRequests,
+		AccountSchedulingThresholds:        updatedSettings.AccountSchedulingThresholds,
+		SmartRoutingDefaultMode:            updatedSettings.SmartRoutingDefaultMode,
+		SmartRoutingGlobalPriorityWeight:   updatedSettings.SmartRoutingGlobalPriorityWeight,
+		SmartRoutingLoadWeight:             updatedSettings.SmartRoutingLoadWeight,
+		SmartRoutingColdWindowDeferral:     updatedSettings.SmartRoutingColdWindowDeferral,
+		SmartRoutingPreferPeriodicOverPayg: updatedSettings.SmartRoutingPreferPeriodicOverPayg,
+		AllowUserViewErrorRequests:         updatedSettings.AllowUserViewErrorRequests,
 	}
 	if fastPolicy, err := h.settingService.GetOpenAIFastPolicySettings(c.Request.Context()); err != nil {
 		slog.Error("openai_fast_policy_settings_get_failed", "error", err)

@@ -365,6 +365,11 @@ func ProfitSafetyBuffer(v float64) predicate.Group {
 	return predicate.Group(sql.FieldEQ(FieldProfitSafetyBuffer, v))
 }
 
+// ForkRoutingStrategy applies equality check predicate on the "fork_routing_strategy" field. It's identical to ForkRoutingStrategyEQ.
+func ForkRoutingStrategy(v string) predicate.Group {
+	return predicate.Group(sql.FieldEQ(FieldForkRoutingStrategy, v))
+}
+
 // CreatedAtEQ applies the EQ predicate on the "created_at" field.
 func CreatedAtEQ(v time.Time) predicate.Group {
 	return predicate.Group(sql.FieldEQ(FieldCreatedAt, v))
@@ -2748,6 +2753,71 @@ func ProfitSafetyBufferLT(v float64) predicate.Group {
 // ProfitSafetyBufferLTE applies the LTE predicate on the "profit_safety_buffer" field.
 func ProfitSafetyBufferLTE(v float64) predicate.Group {
 	return predicate.Group(sql.FieldLTE(FieldProfitSafetyBuffer, v))
+}
+
+// ForkRoutingStrategyEQ applies the EQ predicate on the "fork_routing_strategy" field.
+func ForkRoutingStrategyEQ(v string) predicate.Group {
+	return predicate.Group(sql.FieldEQ(FieldForkRoutingStrategy, v))
+}
+
+// ForkRoutingStrategyNEQ applies the NEQ predicate on the "fork_routing_strategy" field.
+func ForkRoutingStrategyNEQ(v string) predicate.Group {
+	return predicate.Group(sql.FieldNEQ(FieldForkRoutingStrategy, v))
+}
+
+// ForkRoutingStrategyIn applies the In predicate on the "fork_routing_strategy" field.
+func ForkRoutingStrategyIn(vs ...string) predicate.Group {
+	return predicate.Group(sql.FieldIn(FieldForkRoutingStrategy, vs...))
+}
+
+// ForkRoutingStrategyNotIn applies the NotIn predicate on the "fork_routing_strategy" field.
+func ForkRoutingStrategyNotIn(vs ...string) predicate.Group {
+	return predicate.Group(sql.FieldNotIn(FieldForkRoutingStrategy, vs...))
+}
+
+// ForkRoutingStrategyGT applies the GT predicate on the "fork_routing_strategy" field.
+func ForkRoutingStrategyGT(v string) predicate.Group {
+	return predicate.Group(sql.FieldGT(FieldForkRoutingStrategy, v))
+}
+
+// ForkRoutingStrategyGTE applies the GTE predicate on the "fork_routing_strategy" field.
+func ForkRoutingStrategyGTE(v string) predicate.Group {
+	return predicate.Group(sql.FieldGTE(FieldForkRoutingStrategy, v))
+}
+
+// ForkRoutingStrategyLT applies the LT predicate on the "fork_routing_strategy" field.
+func ForkRoutingStrategyLT(v string) predicate.Group {
+	return predicate.Group(sql.FieldLT(FieldForkRoutingStrategy, v))
+}
+
+// ForkRoutingStrategyLTE applies the LTE predicate on the "fork_routing_strategy" field.
+func ForkRoutingStrategyLTE(v string) predicate.Group {
+	return predicate.Group(sql.FieldLTE(FieldForkRoutingStrategy, v))
+}
+
+// ForkRoutingStrategyContains applies the Contains predicate on the "fork_routing_strategy" field.
+func ForkRoutingStrategyContains(v string) predicate.Group {
+	return predicate.Group(sql.FieldContains(FieldForkRoutingStrategy, v))
+}
+
+// ForkRoutingStrategyHasPrefix applies the HasPrefix predicate on the "fork_routing_strategy" field.
+func ForkRoutingStrategyHasPrefix(v string) predicate.Group {
+	return predicate.Group(sql.FieldHasPrefix(FieldForkRoutingStrategy, v))
+}
+
+// ForkRoutingStrategyHasSuffix applies the HasSuffix predicate on the "fork_routing_strategy" field.
+func ForkRoutingStrategyHasSuffix(v string) predicate.Group {
+	return predicate.Group(sql.FieldHasSuffix(FieldForkRoutingStrategy, v))
+}
+
+// ForkRoutingStrategyEqualFold applies the EqualFold predicate on the "fork_routing_strategy" field.
+func ForkRoutingStrategyEqualFold(v string) predicate.Group {
+	return predicate.Group(sql.FieldEqualFold(FieldForkRoutingStrategy, v))
+}
+
+// ForkRoutingStrategyContainsFold applies the ContainsFold predicate on the "fork_routing_strategy" field.
+func ForkRoutingStrategyContainsFold(v string) predicate.Group {
+	return predicate.Group(sql.FieldContainsFold(FieldForkRoutingStrategy, v))
 }
 
 // HasAPIKeys applies the HasEdge predicate on the "api_keys" edge.

@@ -676,6 +676,13 @@ const (
 	SettingKeyOpenAIAdvancedSchedulerWeightPreviousResponse      = "openai_advanced_scheduler_weight_previous_response"
 	SettingKeyOpenAIAdvancedSchedulerWeightSessionSticky         = "openai_advanced_scheduler_weight_session_sticky"
 
+	// Fork 全平台智能路由配置（默认关闭，保持 priority 兼容行为）
+	SettingKeySmartRoutingDefaultMode            = "smart_routing_default_mode"
+	SettingKeySmartRoutingGlobalPriorityWeight   = "smart_routing_global_priority_weight"
+	SettingKeySmartRoutingLoadWeight             = "smart_routing_load_weight"
+	SettingKeySmartRoutingColdWindowDeferral     = "smart_routing_cold_window_deferral"
+	SettingKeySmartRoutingPreferPeriodicOverPayg = "smart_routing_prefer_periodic_over_payg"
+
 	// SettingKeyBackendModeEnabled Backend 模式：禁用用户注册和自助服务，仅管理员可登录
 	SettingKeyBackendModeEnabled = "backend_mode_enabled"
 

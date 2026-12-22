@@ -318,6 +318,13 @@ type SystemSettings struct {
 	// 系统全局账号自动停调阈值（key = platform，100 = disabled）
 	AccountSchedulingThresholds map[string]int `json:"account_scheduling_thresholds"`
 
+	// Fork 全平台智能路由设置
+	SmartRoutingDefaultMode            string  `json:"smart_routing_default_mode"`
+	SmartRoutingGlobalPriorityWeight   float64 `json:"smart_routing_global_priority_weight"`
+	SmartRoutingLoadWeight             float64 `json:"smart_routing_load_weight"`
+	SmartRoutingColdWindowDeferral     bool    `json:"smart_routing_cold_window_deferral"`
+	SmartRoutingPreferPeriodicOverPayg bool    `json:"smart_routing_prefer_periodic_over_payg"`
+
 	// 允许终端用户在用量页查看自己的失败请求
 	AllowUserViewErrorRequests bool
 }

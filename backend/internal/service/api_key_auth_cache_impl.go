@@ -14,7 +14,7 @@ import (
 	"github.com/dgraph-io/ristretto"
 )
 
-const apiKeyAuthSnapshotVersion = 30 // v30: combines fork AI routing, Ultra Fast, and upstream group image_price_8k.
+const apiKeyAuthSnapshotVersion = 31 // v31: adds fork group routing_strategy.
 
 type apiKeyAuthCacheConfig struct {
 	l1Size        int
@@ -441,6 +441,7 @@ func (s *APIKeyService) snapshotFromAPIKey(ctx context.Context, apiKey *APIKey) 
 			ProfitMinMargin:                 apiKey.Group.ProfitMinMargin,
 			ProfitSafetyBuffer:              apiKey.Group.ProfitSafetyBuffer,
 			RequirePrivacySet:               apiKey.Group.RequirePrivacySet,
+			RoutingStrategy:                 NormalizeGroupRoutingStrategy(apiKey.Group.RoutingStrategy),
 		}
 	}
 	return snapshot
@@ -549,6 +550,7 @@ func (s *APIKeyService) snapshotToAPIKey(key string, snapshot *APIKeyAuthSnapsho
 			ProfitMinMargin:                 snapshot.Group.ProfitMinMargin,
 			ProfitSafetyBuffer:              snapshot.Group.ProfitSafetyBuffer,
 			RequirePrivacySet:               snapshot.Group.RequirePrivacySet,
+			RoutingStrategy:                 NormalizeGroupRoutingStrategy(snapshot.Group.RoutingStrategy),
 		}
 	}
 	s.compileAPIKeyIPRules(apiKey)

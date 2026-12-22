@@ -1210,6 +1210,26 @@ func (s *AccountUsageService) cachedAntigravityUsage(accountID int64, accessToke
 	return &usage, true
 }
 
+// PeekCachedAntigravityUsage returns the cached Antigravity per-model quota snapshot
+// without triggering upstream network calls or requiring hydrated OAuth tokens.
+func (s *AccountUsageService) PeekCachedAntigravityUsage(accountID int64) *UsageInfo {
+	if s == nil || s.cache == nil || accountID <= 0 {
+		return nil
+	}
+	cached, ok := s.cache.antigravityCache.Load(accountID)
+	if !ok {
+		return nil
+	}
+	entry, ok := cached.(*antigravityUsageCache)
+	if !ok || entry == nil || entry.usageInfo == nil || entry.usageInfo.IsForbidden || entry.usageInfo.ErrorCode != "" {
+		return nil
+	}
+	if time.Since(entry.timestamp) >= 30*time.Minute {
+		return nil
+	}
+	return entry.usageInfo
+}
+
 // getAntigravityUsage 获取 Antigravity 账户额度；force 跳过缓存（仍经 singleflight 合并并发请求）。
 func (s *AccountUsageService) getAntigravityUsage(ctx context.Context, account *Account, force bool) (*UsageInfo, error) {
 	now := time.Now()

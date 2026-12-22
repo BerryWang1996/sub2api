@@ -576,6 +576,9 @@ export interface GroupLocaleText {
 /** 以语言代码（en、zh…）为键的分组文案译文。 */
 export type GroupI18n = Record<string, GroupLocaleText>
 
+export type GroupRoutingStrategy = 'inherit' | 'priority' | 'smart_within_priority' | 'smart_global'
+export type GlobalSmartRoutingMode = 'priority' | 'smart_within_priority' | 'smart_global'
+
 // 用户侧接口返回的 name / description 已由后端按请求语言（Accept-Language）选好
 export interface Group {
   ai_routing?: boolean
@@ -679,6 +682,8 @@ export interface AdminGroup extends Group {
 
   // 分组排序
   sort_order: number
+  // 分组路由策略覆盖（inherit / priority / smart_within_priority / smart_global）
+  routing_strategy?: GroupRoutingStrategy
 }
 
 export interface ModelAllowlist {
@@ -887,6 +892,8 @@ export interface CreateGroupRequest {
   require_privacy_set?: boolean
   // 从指定分组复制账号
   copy_accounts_from_group_ids?: number[]
+  // 分组路由策略覆盖
+  routing_strategy?: GroupRoutingStrategy
 }
 
 export interface UpdateGroupRequest {
@@ -956,6 +963,7 @@ export interface UpdateGroupRequest {
   require_oauth_only?: boolean
   require_privacy_set?: boolean
   copy_accounts_from_group_ids?: number[]
+  routing_strategy?: GroupRoutingStrategy
 }
 
 // ==================== Account & Proxy Types ====================
@@ -1346,6 +1354,13 @@ export interface Account {
     sticky_score?: number
     sticky_score_infinity?: boolean
     sticky_weighted_enabled: boolean
+    smart_mode?: string
+    smart_score?: number
+    smart_reason?: string
+    smart_window?: string
+    smart_remaining_pct?: number
+    smart_reset_in_seconds?: number
+    smart_cold_deferred?: boolean
   } | null
   scheduler_scores?: AccountSchedulerGroupScore[] | null
   priority: number
@@ -1452,6 +1467,13 @@ export interface AccountSchedulerGroupScore {
   sticky_score?: number
   sticky_score_infinity?: boolean
   sticky_weighted_enabled: boolean
+  smart_mode?: string
+  smart_score?: number
+  smart_reason?: string
+  smart_window?: string
+  smart_remaining_pct?: number
+  smart_reset_in_seconds?: number
+  smart_cold_deferred?: boolean
 }
 
 // Account Usage types

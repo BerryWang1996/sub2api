@@ -269,6 +269,11 @@ func (s *SettingService) InitializeDefaultSettings(ctx context.Context) error {
 		SettingKeyOpenAIAdvancedSchedulerWeightUpstreamCost:          "",
 		SettingKeyOpenAIAdvancedSchedulerWeightPreviousResponse:      "",
 		SettingKeyOpenAIAdvancedSchedulerWeightSessionSticky:         "",
+		SettingKeySmartRoutingDefaultMode:                            RoutingStrategyPriority,
+		SettingKeySmartRoutingGlobalPriorityWeight:                   "0.35",
+		SettingKeySmartRoutingLoadWeight:                             "0.25",
+		SettingKeySmartRoutingColdWindowDeferral:                     "true",
+		SettingKeySmartRoutingPreferPeriodicOverPayg:                 "true",
 
 		SettingKeyAllowUserViewErrorRequests: "false",
 	}
@@ -992,6 +997,41 @@ func (s *SettingService) parseSettings(settings map[string]string) *SystemSettin
 			result.AccountSchedulingThresholds = thresholds
 		}
 	}
+
+	smartDefaults := DefaultSmartRoutingConfig()
+	result.SmartRoutingDefaultMode = NormalizeGlobalSmartRoutingMode(settings[SettingKeySmartRoutingDefaultMode])
+	result.SmartRoutingGlobalPriorityWeight = smartDefaults.GlobalPriorityWeight
+	if raw := strings.TrimSpace(settings[SettingKeySmartRoutingGlobalPriorityWeight]); raw != "" {
+		if parsed, err := strconv.ParseFloat(raw, 64); err == nil && !math.IsNaN(parsed) && !math.IsInf(parsed, 0) {
+			result.SmartRoutingGlobalPriorityWeight = parsed
+		}
+	}
+	result.SmartRoutingLoadWeight = smartDefaults.LoadWeight
+	if raw := strings.TrimSpace(settings[SettingKeySmartRoutingLoadWeight]); raw != "" {
+		if parsed, err := strconv.ParseFloat(raw, 64); err == nil && !math.IsNaN(parsed) && !math.IsInf(parsed, 0) {
+			result.SmartRoutingLoadWeight = parsed
+		}
+	}
+	result.SmartRoutingColdWindowDeferral = smartDefaults.ColdWindowDeferral
+	if raw, ok := settings[SettingKeySmartRoutingColdWindowDeferral]; ok && strings.TrimSpace(raw) != "" {
+		result.SmartRoutingColdWindowDeferral = strings.EqualFold(strings.TrimSpace(raw), "true")
+	}
+	result.SmartRoutingPreferPeriodicOverPayg = smartDefaults.PreferPeriodicOverPayg
+	if raw, ok := settings[SettingKeySmartRoutingPreferPeriodicOverPayg]; ok && strings.TrimSpace(raw) != "" {
+		result.SmartRoutingPreferPeriodicOverPayg = strings.EqualFold(strings.TrimSpace(raw), "true")
+	}
+	normalizedSmart := NormalizeSmartRoutingConfig(SmartRoutingConfig{
+		DefaultMode:            result.SmartRoutingDefaultMode,
+		GlobalPriorityWeight:   result.SmartRoutingGlobalPriorityWeight,
+		LoadWeight:             result.SmartRoutingLoadWeight,
+		ColdWindowDeferral:     result.SmartRoutingColdWindowDeferral,
+		PreferPeriodicOverPayg: result.SmartRoutingPreferPeriodicOverPayg,
+	})
+	result.SmartRoutingDefaultMode = normalizedSmart.DefaultMode
+	result.SmartRoutingGlobalPriorityWeight = normalizedSmart.GlobalPriorityWeight
+	result.SmartRoutingLoadWeight = normalizedSmart.LoadWeight
+	result.SmartRoutingColdWindowDeferral = normalizedSmart.ColdWindowDeferral
+	result.SmartRoutingPreferPeriodicOverPayg = normalizedSmart.PreferPeriodicOverPayg
 
 	result.AllowUserViewErrorRequests = settings[SettingKeyAllowUserViewErrorRequests] == "true" // default false
 

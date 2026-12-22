@@ -622,6 +622,21 @@ func diffSettings(before *service.SystemSettings, after *service.SystemSettings,
 	if !equalAccountSchedulingThresholds(before.AccountSchedulingThresholds, after.AccountSchedulingThresholds) {
 		changed = append(changed, service.SettingKeyAccountSchedulingThresholds)
 	}
+	if before.SmartRoutingDefaultMode != after.SmartRoutingDefaultMode {
+		changed = append(changed, service.SettingKeySmartRoutingDefaultMode)
+	}
+	if before.SmartRoutingGlobalPriorityWeight != after.SmartRoutingGlobalPriorityWeight {
+		changed = append(changed, service.SettingKeySmartRoutingGlobalPriorityWeight)
+	}
+	if before.SmartRoutingLoadWeight != after.SmartRoutingLoadWeight {
+		changed = append(changed, service.SettingKeySmartRoutingLoadWeight)
+	}
+	if before.SmartRoutingColdWindowDeferral != after.SmartRoutingColdWindowDeferral {
+		changed = append(changed, service.SettingKeySmartRoutingColdWindowDeferral)
+	}
+	if before.SmartRoutingPreferPeriodicOverPayg != after.SmartRoutingPreferPeriodicOverPayg {
+		changed = append(changed, service.SettingKeySmartRoutingPreferPeriodicOverPayg)
+	}
 	changed = appendAuthSourceDefaultChanges(changed, beforeAuthSourceDefaults, afterAuthSourceDefaults)
 	return changed
 }

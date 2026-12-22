@@ -1146,6 +1146,7 @@ export default {
         id: 'ID',
         platform: 'Platform',
         rateMultiplier: 'Rate Multiplier',
+        routingStrategy: 'Routing Strategy',
         rpmOverride: 'RPM Override',
         rpmOverrideHint: 'Per-user RPM cap in this group; empty = group default; 0 = unlimited',
         rateDefault: 'default',
@@ -1188,6 +1189,7 @@ export default {
         description: 'Description',
         platform: 'Platform',
         rateMultiplier: 'Rate Multiplier',
+        routingStrategy: 'Routing Strategy',
         status: 'Status',
         exclusive: 'Exclusive Group',
         nameLabel: 'Group Name',
@@ -1262,6 +1264,13 @@ export default {
       groupUpdatedSuccess: 'Group updated successfully',
       groupDeletedSuccess: 'Group deleted successfully',
       rateMultiplierHint: 'Cost multiplier for this group (e.g., 1.5 = 150% of base cost)',
+      routingStrategyHint: 'Inherits the global smart routing setting by default, or overrides it for this group only.',
+      routingStrategyOptions: {
+        inherit: 'Inherit global default',
+        priority: 'Classic Priority',
+        smartWithinPriority: 'Smart within Priority (Recommended)',
+        smartGlobal: 'Global Smart'
+      },
       exclusiveHint: 'Exclusive group, manually assign to specific users',
       exclusiveTooltip: {
         title: 'What is an exclusive group?',

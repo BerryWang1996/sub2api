@@ -492,7 +492,24 @@ export default {
         accountSchedulingThresholdsDescription: 'When an account\'s current native usage window (OpenAI Codex/Anthropic session, or Grok request/token utilization) reaches this percent, Sub2API temporarily removes it from scheduling until the window resets. Use 100 to disable.',
         accountSchedulingThresholdsGlobalHint: 'System-wide default for every account on that platform. Individual accounts can still override this in the account editor.',
         accountSchedulingThresholdsDisabledHint: '100 disables platform auto-pause. Values 1–99 pause scheduling once utilization reaches that percent.',
-        accountSchedulingThresholdsRangeHint: 'Integer 1–100 (percent). OpenAI/Anthropic/Grok only.'
+        accountSchedulingThresholdsRangeHint: 'Integer 1–100 (percent). OpenAI/Anthropic/Grok only.',
+        smartRoutingTitle: 'All-Platform Smart Routing Policy',
+        smartRoutingDescription: 'Combines remaining quota, per-model remaining quota, long-window/total quota, and window reset times to drain accounts that still have quota and reset soonest. Sticky sessions stay intact by default, and individual groups can override this mode.',
+        smartRoutingDefaultMode: 'Global Default Routing Mode',
+        smartRoutingDefaultModeHint: '"Smart within Priority" preserves strict priority tiers and ranks accounts inside each tier by burn urgency; "Global Smart" blends priority as a weighted factor across tiers.',
+        smartRoutingModes: {
+          priority: 'Classic Priority (Priority -> Load -> LRU)',
+          smartWithinPriority: 'Smart within Priority (Recommended)',
+          smartGlobal: 'Global Smart (Cross-Priority Scoring)'
+        },
+        smartRoutingGlobalPriorityWeight: 'Global Smart Priority Weight',
+        smartRoutingGlobalPriorityWeightHint: 'Applies only to Global Smart mode (0–5, default 0.35). Higher favors priority; lower favors draining expiring quotas.',
+        smartRoutingLoadWeight: 'Load Smoothing Weight',
+        smartRoutingLoadWeightHint: 'Range 0–2 (default 0.25). Prefers lower-concurrency accounts when urgency is close.',
+        smartRoutingColdWindowDeferral: 'Defer Cold 5h Windows (Auto-Wake on Expiring 7d)',
+        smartRoutingColdWindowDeferralHint: 'Drain active ticking windows before opening fresh 5h windows; automatically wakes cold accounts when a weekly/long window is expiring soon with remaining quota.',
+        smartRoutingPreferPeriodicOverPayg: 'Prefer Periodic Subscriptions over Pay-as-You-Go',
+        smartRoutingPreferPeriodicOverPaygHint: 'Prioritize resetting subscription/plan quotas before consuming non-resetting pay-as-you-go API keys.'
       },
       upstreamBillingProbe: {
         title: 'Upstream Rate Auto Detection',

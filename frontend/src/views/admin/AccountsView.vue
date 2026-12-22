@@ -411,14 +411,43 @@
               <div
                 v-for="score in getSchedulerScoreRows(row)"
                 :key="String(score.group_id)"
-                class="flex items-center gap-1 whitespace-nowrap text-gray-700 dark:text-gray-300"
-                :title="`${formatSchedulerScoreGroup(score)} / ${formatSchedulerScore(score.base_score)} / ${formatStickySchedulerScore(score)}`"
+                class="flex flex-col text-gray-700 dark:text-gray-300"
+                :title="formatSchedulerScoreTitle(score)"
               >
-                <span class="max-w-[4.75rem] truncate text-gray-500 dark:text-dark-400">{{ formatSchedulerScoreGroup(score) }}</span>
-                <span class="text-gray-300 dark:text-gray-600">/</span>
-                <span>{{ formatSchedulerScore(score.base_score) }}</span>
-                <span class="text-gray-300 dark:text-gray-600">/</span>
-                <span class="text-primary-700 dark:text-primary-300">{{ formatStickySchedulerScore(score) }}</span>
+                <div
+                  v-if="isSmartOnlySchedulerScore(score)"
+                  class="flex flex-col gap-0.5"
+                >
+                  <div class="flex items-center gap-1 whitespace-nowrap">
+                    <span class="rounded bg-emerald-100 px-1 py-0.2 text-[10px] font-medium text-emerald-700 dark:bg-emerald-900/40 dark:text-emerald-300">
+                      {{ t('admin.accounts.schedulerScore.smartBadge') }}
+                    </span>
+                    <span class="font-semibold text-gray-800 dark:text-gray-200">{{ formatSchedulerScore(score.smart_score ?? score.base_score) }}</span>
+                  </div>
+                  <span
+                    v-if="score.smart_reason"
+                    class="max-w-[12rem] truncate font-sans text-[11px]"
+                    :class="score.smart_cold_deferred ? 'text-amber-600 dark:text-amber-400' : 'text-gray-500 dark:text-dark-400'"
+                  >
+                    {{ score.smart_reason }}
+                  </span>
+                </div>
+                <template v-else>
+                  <div class="flex items-center gap-1 whitespace-nowrap">
+                    <span class="max-w-[4.75rem] truncate text-gray-500 dark:text-dark-400">{{ formatSchedulerScoreGroup(score) }}</span>
+                    <span class="text-gray-300 dark:text-gray-600">/</span>
+                    <span>{{ formatSchedulerScore(score.base_score) }}</span>
+                    <span class="text-gray-300 dark:text-gray-600">/</span>
+                    <span class="text-primary-700 dark:text-primary-300">{{ formatStickySchedulerScore(score) }}</span>
+                  </div>
+                  <span
+                    v-if="score.smart_reason"
+                    class="max-w-[12rem] truncate font-sans text-[10px]"
+                    :class="score.smart_cold_deferred ? 'text-amber-600 dark:text-amber-400' : 'text-emerald-700 dark:text-emerald-300'"
+                  >
+                    {{ t('admin.accounts.schedulerScore.smartBadge') }} {{ formatSchedulerScore(score.smart_score) }} · {{ score.smart_reason }}
+                  </span>
+                </template>
               </div>
             </div>
             <span v-else class="text-sm text-gray-400 dark:text-dark-500">-</span>
@@ -1015,6 +1044,24 @@ const formatSchedulerScoreGroup = (score: AccountSchedulerGroupScore): string =>
   if ('group_name' in score && score.group_name) return score.group_name
   if ('group_id' in score && score.group_id != null) return `#${score.group_id}`
   return t('admin.accounts.schedulerScore.ungrouped')
+}
+
+const isSmartOnlySchedulerScore = (score: AccountSchedulerGroupScore): boolean => {
+  return Boolean(score.smart_mode) && score.sticky_score === undefined && !score.sticky_score_infinity
+}
+
+const formatSchedulerScoreTitle = (score: AccountSchedulerGroupScore): string => {
+  if (isSmartOnlySchedulerScore(score)) {
+    const scoreText = formatSchedulerScore(score.smart_score ?? score.base_score)
+    return score.smart_reason
+      ? `${t('admin.accounts.schedulerScore.smartBadge')} (${score.smart_mode}): ${scoreText} · ${score.smart_reason}`
+      : `${t('admin.accounts.schedulerScore.smartBadge')} (${score.smart_mode}): ${scoreText}`
+  }
+  const base = `${formatSchedulerScoreGroup(score)} / ${formatSchedulerScore(score.base_score)} / ${formatStickySchedulerScore(score)}`
+  if (score.smart_mode && score.smart_reason) {
+    return `${base}\n${t('admin.accounts.schedulerScore.smartBadge')} (${score.smart_mode}): ${formatSchedulerScore(score.smart_score)} · ${score.smart_reason}`
+  }
+  return base
 }
 
 const loadSavedColumns = () => {

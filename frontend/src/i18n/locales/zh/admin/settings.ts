@@ -485,7 +485,24 @@ export default {
         accountSchedulingThresholdsDescription: '当账号当前原生用量窗口（OpenAI Codex/Anthropic 会话，或 Grok 请求/Token 利用率）达到该百分比时，Sub2API 会临时将其移出调度，直到窗口重置。填 100 表示禁用。',
         accountSchedulingThresholdsGlobalHint: '系统级默认值，作用于该平台全部账号。可在账号编辑页对单个账号覆盖。',
         accountSchedulingThresholdsDisabledHint: '100 表示禁用该平台自动停调；1–99 表示达到该利用率后暂停调度。',
-        accountSchedulingThresholdsRangeHint: '整数 1–100（百分比）。仅 OpenAI / Anthropic / Grok。'
+        accountSchedulingThresholdsRangeHint: '整数 1–100（百分比）。仅 OpenAI / Anthropic / Grok。',
+        smartRoutingTitle: '全平台智能路由策略',
+        smartRoutingDescription: '综合账号剩余额度、模型维度剩余额度、总/周剩余额度与窗口刷新时间，优先把即将刷新且仍有余量的账号用尽；粘性会话默认不中断，单分组可在分组编辑页独立覆盖。',
+        smartRoutingDefaultMode: '全局默认路由模式',
+        smartRoutingDefaultModeHint: '“优先级内智能”保留严格优先级分层并在同档内按即将刷新/消耗紧迫度择优；“全局智能”将优先级作为权重纳入统一评分。',
+        smartRoutingModes: {
+          priority: '经典优先级（Priority → 负载 → LRU）',
+          smartWithinPriority: '优先级内智能（推荐）',
+          smartGlobal: '全局智能（跨优先级综合评分）'
+        },
+        smartRoutingGlobalPriorityWeight: '全局智能优先级权重',
+        smartRoutingGlobalPriorityWeightHint: '仅在“全局智能”模式生效（范围 0–5，默认 0.35）。越大越偏向高优先级账号，越小越偏向临期额度消耗。',
+        smartRoutingLoadWeight: '负载平滑权重',
+        smartRoutingLoadWeightHint: '范围 0–2（默认 0.25）。在紧迫度接近时偏好并发负载更低的账号，避免单号打满。',
+        smartRoutingColdWindowDeferral: '5h 冷窗延后开窗（7d 临期自动唤醒）',
+        smartRoutingColdWindowDeferralHint: '优先用尽已开窗正在倒计时的账号，暂不开新号 5h 窗口；若冷号的周/长周期额度临近刷新且仍有余量，会自动唤醒抢用。',
+        smartRoutingPreferPeriodicOverPayg: '周期订阅号优先于按量 API Key',
+        smartRoutingPreferPeriodicOverPaygHint: '优先消耗会自动刷新清零的订阅/套餐额度，保留不会自动刷新的按量/总额度 API Key 作为兜底。'
       },
       upstreamBillingProbe: {
         title: '上游倍率自动探测',

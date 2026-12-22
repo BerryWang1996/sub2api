@@ -87,6 +87,19 @@ const accountSchedulingThresholdsCacheTTL = 60 * time.Second
 const accountSchedulingThresholdsErrorTTL = 5 * time.Second
 const accountSchedulingThresholdsDBTimeout = 5 * time.Second
 
+// cachedSmartRoutingConfig 缓存全平台智能路由全局配置（进程内缓存，60s TTL）
+type cachedSmartRoutingConfig struct {
+	cfg       SmartRoutingConfig
+	expiresAt int64 // unix nano
+}
+
+var smartRoutingConfigCache atomic.Value // *cachedSmartRoutingConfig
+var smartRoutingConfigSF singleflight.Group
+
+const smartRoutingConfigCacheTTL = 60 * time.Second
+const smartRoutingConfigErrorTTL = 5 * time.Second
+const smartRoutingConfigDBTimeout = 5 * time.Second
+
 // cachedAntigravityUserAgentVersion 缓存 Antigravity UA 版本号（进程内缓存，60s TTL）
 type cachedAntigravityUserAgentVersion struct {
 	version   string
@@ -1217,4 +1230,80 @@ func (s *SettingService) SetOpenAIQuotaAutoPauseSettings(settings OpsOpenAIAccou
 		settings:  settings,
 		expiresAt: time.Now().Add(openAIQuotaAutoPauseSettingsCacheTTL).UnixNano(),
 	})
+}
+
+// GetSmartRoutingConfig returns the cached global smart routing configuration
+// (60s TTL, zero DB queries on the hot path).
+func (s *SettingService) GetSmartRoutingConfig(ctx context.Context) SmartRoutingConfig {
+	defaults := DefaultSmartRoutingConfig()
+	if s == nil || s.settingRepo == nil {
+		return defaults
+	}
+	nowNano := time.Now().UnixNano()
+	if cached, ok := smartRoutingConfigCache.Load().(*cachedSmartRoutingConfig); ok && cached != nil && cached.expiresAt > nowNano {
+		return cached.cfg
+	}
+
+	val, _, _ := smartRoutingConfigSF.Do(SettingKeySmartRoutingDefaultMode, func() (any, error) {
+		if cached, ok := smartRoutingConfigCache.Load().(*cachedSmartRoutingConfig); ok && cached != nil && cached.expiresAt > time.Now().UnixNano() {
+			return cached.cfg, nil
+		}
+		dbCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), smartRoutingConfigDBTimeout)
+		defer cancel()
+
+		keys := []string{
+			SettingKeySmartRoutingDefaultMode,
+			SettingKeySmartRoutingGlobalPriorityWeight,
+			SettingKeySmartRoutingLoadWeight,
+			SettingKeySmartRoutingColdWindowDeferral,
+			SettingKeySmartRoutingPreferPeriodicOverPayg,
+		}
+		values, err := s.settingRepo.GetMultiple(dbCtx, keys)
+		if err != nil {
+			ttl := smartRoutingConfigErrorTTL
+			if prior, ok := smartRoutingConfigCache.Load().(*cachedSmartRoutingConfig); ok && prior != nil {
+				smartRoutingConfigCache.Store(&cachedSmartRoutingConfig{
+					cfg:       prior.cfg,
+					expiresAt: time.Now().Add(ttl).UnixNano(),
+				})
+				return prior.cfg, nil
+			}
+			smartRoutingConfigCache.Store(&cachedSmartRoutingConfig{
+				cfg:       defaults,
+				expiresAt: time.Now().Add(ttl).UnixNano(),
+			})
+			return defaults, nil
+		}
+
+		cfg := defaults
+		if raw := strings.TrimSpace(values[SettingKeySmartRoutingDefaultMode]); raw != "" {
+			cfg.DefaultMode = NormalizeGlobalSmartRoutingMode(raw)
+		}
+		if raw := strings.TrimSpace(values[SettingKeySmartRoutingGlobalPriorityWeight]); raw != "" {
+			if parsed, parseErr := strconv.ParseFloat(raw, 64); parseErr == nil {
+				cfg.GlobalPriorityWeight = parsed
+			}
+		}
+		if raw := strings.TrimSpace(values[SettingKeySmartRoutingLoadWeight]); raw != "" {
+			if parsed, parseErr := strconv.ParseFloat(raw, 64); parseErr == nil {
+				cfg.LoadWeight = parsed
+			}
+		}
+		if raw, exists := values[SettingKeySmartRoutingColdWindowDeferral]; exists && strings.TrimSpace(raw) != "" {
+			cfg.ColdWindowDeferral = strings.EqualFold(strings.TrimSpace(raw), "true")
+		}
+		if raw, exists := values[SettingKeySmartRoutingPreferPeriodicOverPayg]; exists && strings.TrimSpace(raw) != "" {
+			cfg.PreferPeriodicOverPayg = strings.EqualFold(strings.TrimSpace(raw), "true")
+		}
+		cfg = NormalizeSmartRoutingConfig(cfg)
+		smartRoutingConfigCache.Store(&cachedSmartRoutingConfig{
+			cfg:       cfg,
+			expiresAt: time.Now().Add(smartRoutingConfigCacheTTL).UnixNano(),
+		})
+		return cfg, nil
+	})
+	if cfg, ok := val.(SmartRoutingConfig); ok {
+		return cfg
+	}
+	return defaults
 }
