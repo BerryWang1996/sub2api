@@ -66,7 +66,7 @@ func CORS(cfg config.CORSConfig) gin.HandlerFunc {
 	}
 	allowHeadersValue := strings.Join(allowHeaders, ", ")
 	exposeHeadersValue := strings.Join([]string{
-		"ETag", "Server-Timing", "WWW-Authenticate", "X-Request-ID",
+		"ETag", "Server-Timing", "WWW-Authenticate", "X-Request-ID", "X-Sub2API-Boot-ID",
 		responseheaders.ForwardedModelHeader, responseheaders.ForwardedRouteHeader,
 	}, ", ")
 

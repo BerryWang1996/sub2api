@@ -110,6 +110,7 @@ func TestCORS_AllowedOrigin_HasAllowHeaders(t *testing.T) {
 			assert.Contains(t, w.Header().Get("Access-Control-Expose-Headers"), "Server-Timing")
 			assert.Contains(t, w.Header().Get("Access-Control-Expose-Headers"), "WWW-Authenticate")
 			assert.Contains(t, w.Header().Get("Access-Control-Expose-Headers"), "X-Request-ID")
+			assert.Contains(t, w.Header().Get("Access-Control-Expose-Headers"), "X-Sub2API-Boot-ID")
 			assert.Contains(t, w.Header().Get("Access-Control-Expose-Headers"), "X-Sub2API-Upstream-Model")
 			assert.Contains(t, w.Header().Get("Access-Control-Expose-Headers"), "X-Sub2API-Route")
 			assert.NotContains(t, w.Header().Get("Access-Control-Allow-Headers"), "X-Sub2API-")
