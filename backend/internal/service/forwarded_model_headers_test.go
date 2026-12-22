@@ -167,12 +167,20 @@ func TestForwardedModelMessagesStreamingKeepsPingPrivate(t *testing.T) {
 			name = "passthrough"
 		}
 		t.Run(name, func(t *testing.T) {
+			pingBeforeOutputWantModel := ""
+			if passthrough {
+				// Upstream v0.2.32 buffers/drops leading ping before first real output in
+				// Anthropic API-key passthrough so in-band errors after ping can still fail
+				// over; once message_start arrives uncommitted, X-Forwarded-Model is emitted
+				// on first output while ping-before-error keeps the header private.
+				pingBeforeOutputWantModel = "wire-model"
+			}
 			for _, tc := range []struct {
 				name, body, wantModel string
 				wantError             bool
 			}{
 				{name: "first output", body: success, wantModel: "wire-model"},
-				{name: "ping before output", body: ping + success},
+				{name: "ping before output", body: ping + success, wantModel: pingBeforeOutputWantModel},
 				{name: "ping before error", body: ping + "event: error\ndata: {\"type\":\"error\"}\n\n", wantError: true},
 			} {
 				t.Run(tc.name, func(t *testing.T) {
