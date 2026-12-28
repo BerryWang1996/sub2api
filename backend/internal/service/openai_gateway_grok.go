@@ -64,10 +64,13 @@ func (s *OpenAIGatewayService) forwardGrokResponses(
 		return nil, err
 	}
 	setGrokResponsesClientToolMapping(c, clientToolMapping)
-	// OpenAI /responses/compact is not a native xAI endpoint. Convert it into a
-	// normal Grok Responses turn that asks for a structured summary, then map the
-	// reply back to an OpenAI compaction item on the way out.
-	if isOpenAIResponsesCompactPath(c) {
+	isCompact := isGrokCompactRequest(c, body)
+	clientStream := reqStream
+	upstreamStream := reqStream && !isCompact
+	// OpenAI /responses/compact and Codex remote compaction v2 are not native xAI
+	// endpoints. Convert them into a normal Grok Responses turn that asks for a
+	// structured summary, then map the reply back to an OpenAI compaction item.
+	if isCompact {
 		patchedBody, err = buildGrokCompactRequestBody(patchedBody)
 		if err != nil {
 			return nil, err
@@ -77,11 +80,14 @@ func (s *OpenAIGatewayService) forwardGrokResponses(
 	// Codex Responses Lite additional_tools part of the stable tool prefix. If
 	// the client supplied a Claude Code session only through metadata.user_id,
 	// keep using that identity even though metadata is stripped before xAI.
-	cacheIdentityBody := patchedBody
-	if extractClaudeCodeSessionIDFromPayload(body) != "" {
-		cacheIdentityBody = body
+	cacheIdentity := ""
+	if !isCompact {
+		cacheIdentityBody := patchedBody
+		if extractClaudeCodeSessionIDFromPayload(body) != "" {
+			cacheIdentityBody = body
+		}
+		cacheIdentity = resolveGrokCacheIdentity(c, cacheIdentityBody, "", upstreamModel)
 	}
-	cacheIdentity := resolveGrokCacheIdentity(c, cacheIdentityBody, "", upstreamModel)
 	mixedCacheIntentBody := append([]byte(nil), patchedBody...)
 	patchedBody, err = applyGrokResponsesCacheIdentity(patchedBody, body, cacheIdentity, account.IsGrokOAuth())
 	if err != nil {
@@ -101,6 +107,12 @@ func (s *OpenAIGatewayService) forwardGrokResponses(
 
 	upstreamCtx, releaseUpstreamCtx := detachUpstreamContext(ctx)
 	defer releaseUpstreamCtx()
+
+	stopCompactKeepalive := func() {}
+	if isCompact && clientStream && !openAICompactClientWantsStream(c) && s.cfg != nil && s.cfg.Gateway.StreamKeepaliveInterval > 0 {
+		stopCompactKeepalive = startOpenAISSEKeepalive(c, time.Duration(s.cfg.Gateway.StreamKeepaliveInterval)*time.Second)
+	}
+	defer stopCompactKeepalive()
 
 	proxyURL := ""
 	if account.ProxyID != nil && account.Proxy != nil {
@@ -213,7 +225,7 @@ func (s *OpenAIGatewayService) forwardGrokResponses(
 	searchCount := 0
 	imageCount := 0
 	var imageOutputSizes []string
-	if reqStream {
+	if upstreamStream {
 		maxLineSize := defaultMaxLineSize
 		if s.cfg != nil && s.cfg.Gateway.MaxLineSize > 0 {
 			maxLineSize = s.cfg.Gateway.MaxLineSize
@@ -233,7 +245,10 @@ func (s *OpenAIGatewayService) forwardGrokResponses(
 		imageCount = streamResult.imageCount
 		imageOutputSizes = streamResult.imageOutputSizes
 	} else {
-		nonStreamResult, err := s.handleNonStreamingResponse(ctx, resp, c, account, originalModel, upstreamModel)
+		nonStreamResult, err := s.handleNonStreamingResponseWithOptions(ctx, resp, c, account, originalModel, upstreamModel, openAINonStreamingOptions{
+			convertGrokCompact: isCompact,
+			bridgeSSE:          isCompact && clientStream,
+		})
 		if err != nil {
 			return nil, err
 		}
@@ -258,7 +273,7 @@ func (s *OpenAIGatewayService) forwardGrokResponses(
 		UpstreamResponseModel:         observedUpstreamResponseModel(c),
 		UpstreamResponseModelConflict: observedUpstreamResponseModelConflict(c),
 		ReasoningEffort:               reasoningEffort,
-		Stream:                        reqStream,
+		Stream:                        clientStream,
 		OpenAIWSMode:                  false,
 		ResponseHeaders:               resp.Header.Clone(),
 		Duration:                      time.Since(startTime),
@@ -446,6 +461,66 @@ func requestHasGrokEncryptedReasoning(body []byte) bool {
 		}
 	}
 	return false
+}
+
+type grokEncryptedContentStripRetriedKey struct{}
+
+func markGrokEncryptedContentStripRetried(ctx context.Context) context.Context {
+	return context.WithValue(ctx, grokEncryptedContentStripRetriedKey{}, true)
+}
+
+func grokEncryptedContentStripRetried(ctx context.Context) bool {
+	v, _ := ctx.Value(grokEncryptedContentStripRetriedKey{}).(bool)
+	return v
+}
+
+// stripAnthropicThinkingSignatures removes thinking.signature from Claude
+// history so a different Grok OAuth account can accept multi-turn tool
+// continuations after decrypt failures. Returns ok=false when nothing changed.
+func stripAnthropicThinkingSignatures(body []byte) ([]byte, bool) {
+	if len(body) == 0 || !bytes.Contains(body, []byte(`"signature"`)) {
+		return body, false
+	}
+	var req map[string]any
+	if err := decodeOpenAIJSONUseNumber(body, &req); err != nil {
+		return body, false
+	}
+	messages, ok := req["messages"].([]any)
+	if !ok || len(messages) == 0 {
+		return body, false
+	}
+	changed := false
+	for _, rawMsg := range messages {
+		msg, ok := rawMsg.(map[string]any)
+		if !ok {
+			continue
+		}
+		content, ok := msg["content"].([]any)
+		if !ok {
+			continue
+		}
+		for _, rawBlock := range content {
+			block, ok := rawBlock.(map[string]any)
+			if !ok {
+				continue
+			}
+			if typ, _ := block["type"].(string); typ != "thinking" {
+				continue
+			}
+			if _, has := block["signature"]; has {
+				delete(block, "signature")
+				changed = true
+			}
+		}
+	}
+	if !changed {
+		return body, false
+	}
+	out, err := marshalOpenAIUpstreamJSON(req)
+	if err != nil {
+		return body, false
+	}
+	return out, true
 }
 
 func trimGrokInvalidEncryptedContentRetryBody(body []byte) ([]byte, bool, error) {

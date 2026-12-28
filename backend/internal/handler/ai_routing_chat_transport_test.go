@@ -3,6 +3,8 @@
 package handler
 
 import (
+	"bytes"
+	"compress/gzip"
 	"context"
 	"fmt"
 	"io"
@@ -42,6 +44,18 @@ func (h *aiChatLoopbackHTTP) Do(req *http.Request, _ string, accountID int64, _ 
 	_ = body.Close()
 	if err != nil {
 		return nil, err
+	}
+	if strings.EqualFold(strings.TrimSpace(req.Header.Get("Content-Encoding")), "gzip") {
+		gz, gzErr := gzip.NewReader(bytes.NewReader(raw))
+		if gzErr != nil {
+			return nil, gzErr
+		}
+		decoded, decErr := io.ReadAll(gz)
+		_ = gz.Close()
+		if decErr != nil {
+			return nil, decErr
+		}
+		raw = decoded
 	}
 	h.bodies = append(h.bodies, raw)
 	h.paths = append(h.paths, req.URL.Path)

@@ -4,6 +4,7 @@ package service
 
 import (
 	"bytes"
+	"compress/gzip"
 	"context"
 	"encoding/json"
 	"errors"
@@ -329,4 +330,27 @@ func TestAIRoutingFinalPayloadNoAINoop(t *testing.T) {
 		require.False(t, check.CapacityVerified)
 		require.Empty(t, check.CapacityMethod)
 	}
+}
+
+func TestAIRoutingFinalPayloadGzipContentEncoding(t *testing.T) {
+	raw := `{"model":"gpt-5.1","request":{"contents":[{"role":"user","parts":[{"text":"hello"}]}],"generationConfig":{"maxOutputTokens":100}}}`
+	var buf bytes.Buffer
+	gz := gzip.NewWriter(&buf)
+	_, err := gz.Write([]byte(raw))
+	require.NoError(t, err)
+	require.NoError(t, gz.Close())
+
+	req, err := http.NewRequestWithContext(context.Background(), http.MethodPost, "https://synthetic.invalid/v1internal:streamGenerateContent", bytes.NewReader(buf.Bytes()))
+	require.NoError(t, err)
+	req.Header.Set("Content-Encoding", "gzip")
+	check := CheckAIRoutingFinalPayload(aiFinalTestContext(), aiCapabilityAccount(), "gpt-5.1", req)
+	require.True(t, check.Allowed, check.Reason)
+	require.True(t, check.FinalPayloadChecked)
+
+	badReq, err := http.NewRequestWithContext(context.Background(), http.MethodPost, "https://synthetic.invalid/v1internal:streamGenerateContent", strings.NewReader("not-gzip"))
+	require.NoError(t, err)
+	badReq.Header.Set("Content-Encoding", "gzip")
+	badCheck := CheckAIRoutingFinalPayload(aiFinalTestContext(), aiCapabilityAccount(), "gpt-5.1", badReq)
+	require.False(t, badCheck.Allowed)
+	require.Equal(t, "execution_final_payload_invalid", badCheck.Reason)
 }

@@ -3,6 +3,8 @@
 package service
 
 import (
+	"bytes"
+	"compress/gzip"
 	"context"
 	"fmt"
 	"io"
@@ -145,7 +147,15 @@ func TestAIRoutingResponsesRealForwardingPreservesExecutionIdentityAndFullContex
 				require.True(t, check.Allowed, check.Reason)
 				require.True(t, check.FinalPayloadChecked)
 				require.False(t, check.CapacityVerified, "byte budgeting is not provider token verification")
-				require.EqualValues(t, len(upstream.lastBody), check.InputBytes)
+				wireBody := upstream.lastBody
+				if strings.EqualFold(strings.TrimSpace(upstream.lastReq.Header.Get("Content-Encoding")), "gzip") {
+					gz, gzErr := gzip.NewReader(bytes.NewReader(wireBody))
+					require.NoError(t, gzErr)
+					wireBody, gzErr = io.ReadAll(gz)
+					require.NoError(t, gzErr)
+					require.NoError(t, gz.Close())
+				}
+				require.EqualValues(t, len(wireBody), check.InputBytes)
 				paths := map[string]string{"openai-native": "/v1/responses", "openai-chat": "/v1/chat/completions", "anthropic": "/v1/messages", "antigravity": "/v1internal:streamGenerateContent"}
 				paths["gemini"] = "/v1beta/models/gemini-2.5-pro:generateContent"
 				if stream {
@@ -154,21 +164,21 @@ func TestAIRoutingResponsesRealForwardingPreservesExecutionIdentityAndFullContex
 				require.Equal(t, paths[kind], upstream.lastReq.URL.Path)
 				switch kind {
 				case "openai-native":
-					require.True(t, gjson.GetBytes(upstream.lastBody, "input").IsArray())
+					require.True(t, gjson.GetBytes(wireBody, "input").IsArray())
 				case "openai-chat", "anthropic":
-					require.True(t, gjson.GetBytes(upstream.lastBody, "messages").IsArray())
-					require.False(t, gjson.GetBytes(upstream.lastBody, "input").Exists())
+					require.True(t, gjson.GetBytes(wireBody, "messages").IsArray())
+					require.False(t, gjson.GetBytes(wireBody, "input").Exists())
 				case "antigravity":
-					require.True(t, gjson.GetBytes(upstream.lastBody, "request.contents").IsArray())
+					require.True(t, gjson.GetBytes(wireBody, "request.contents").IsArray())
 				case "gemini":
-					require.True(t, gjson.GetBytes(upstream.lastBody, "contents").IsArray())
+					require.True(t, gjson.GetBytes(wireBody, "contents").IsArray())
 				}
 				for _, marker := range []string{"full-system-evidence", "full-first-turn-evidence", "full-assistant-history-evidence", "full-current-turn-evidence"} {
-					require.Contains(t, string(upstream.lastBody), marker, "decision projection cannot replace execution history")
+					require.Contains(t, string(wireBody), marker, "decision projection cannot replace execution history")
 				}
-				require.NotContains(t, string(upstream.lastBody), "client-alias-with-no-model-semantics")
+				require.NotContains(t, string(wireBody), "client-alias-with-no-model-semantics")
 				if kind != "gemini" {
-					require.Equal(t, upstream.model, gjson.GetBytes(upstream.lastBody, "model").String())
+					require.Equal(t, upstream.model, gjson.GetBytes(wireBody, "model").String())
 				}
 				require.Equal(t, upstream.model, result.upstreamModel)
 				require.Equal(t, upstream.model, result.model)

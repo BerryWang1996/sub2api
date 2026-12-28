@@ -1,6 +1,8 @@
 package service
 
 import (
+	"bytes"
+	"compress/gzip"
 	"context"
 	"io"
 	"net/http"
@@ -53,6 +55,24 @@ func CheckAIRoutingFinalPayload(ctx context.Context, account *Account, model str
 	}
 	if int64(len(body)) > aiRoutingFinalPayloadMaxBytes {
 		return deny("execution_final_payload_too_large")
+	}
+	if encoding := strings.TrimSpace(req.Header.Get("Content-Encoding")); encoding != "" {
+		if !strings.EqualFold(encoding, "gzip") {
+			return deny("execution_final_payload_invalid")
+		}
+		gz, gzErr := gzip.NewReader(bytes.NewReader(body))
+		if gzErr != nil {
+			return deny("execution_final_payload_invalid")
+		}
+		decoded, decErr := io.ReadAll(io.LimitReader(gz, aiRoutingFinalPayloadMaxBytes+1))
+		closeErr := gz.Close()
+		if decErr != nil || closeErr != nil {
+			return deny("execution_final_payload_invalid")
+		}
+		if int64(len(decoded)) > aiRoutingFinalPayloadMaxBytes {
+			return deny("execution_final_payload_too_large")
+		}
+		body = decoded
 	}
 	if ctx.Err() != nil {
 		return deny("execution_final_payload_canceled")
