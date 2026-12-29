@@ -1,6 +1,6 @@
 # BerryWang1996 fork：维护与镜像发布
 
-本次发布目标为 **v0.2.33-barry.9**，以上游稳定标签 v0.2.33（efc24fdc0）和 fork v0.2.32-barry.9 为基线，保留 Barry 全套定制能力（全平台智能路由、跨厂商、Composite/Mix 分组深拷贝与显式目标路由、AI 路由、可选最终转发模型响应头及[模型列表额度查询](docs/model-quota.zh-CN.md)），并合入上游 v0.2.33 的 Claude 5.6 采样参数兼容、流式断流切号、Chat 透传签名思考块、Gemini 联网搜索计费、8K 图片用量日志约束（`254_allow_8k_image_usage.sql`）及风控/调度修复。软件发版须通过完整检查与不可变镜像核验；服务器更新和生产验收单独授权和记录。下文 v0.2.19-barry.3 的说明为历史背景。
+本次发布目标为 **v0.2.33-barry.10**，以上游稳定标签 v0.2.33（efc24fdc0）和 fork v0.2.33-barry.9 为基线，保留 Barry 全套定制能力（全平台智能路由、跨厂商、Composite/Mix 分组深拷贝与显式目标路由、AI 路由、可选最终转发模型响应头），并重点迭代[模型列表额度查询](docs/model-quota.zh-CN.md)（`schema_version: 1` / `schema_revision: 2` 向后兼容增量）：新增共享额度池拓扑（`shared_pool_id` / `provider_family` / 顶层 `pools`）、只读实时并发槽位（`concurrency`）、多账号池拆解与下一账号恢复时刻（`accounts_breakdown` / `pool_summary`）、后端权威硬/软耗尽与按量兜底判定（`billing_posture`）、与全平台智能路由对齐的编排建议（`routing_strategy` / `dispatch_hint`）、观测新鲜度（`evidence`）、Key 预算水位百分比（`key_admission.usage_windows`）及跨入口一次查询（`endpoint=all`）。软件发版须通过完整检查与不可变镜像核验；服务器更新和生产验收单独授权和记录。下文 v0.2.19-barry.3 的说明为历史背景。
 
 维护仓库：<https://github.com/BerryWang1996/sub2api>
 

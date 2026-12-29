@@ -7,13 +7,19 @@ GET /v1/models?include=quota
 Authorization: Bearer <现有 API Key>
 ```
 
-默认按 Messages 入口计算。使用其他推理接口时传 `endpoint=chat_completions`、`endpoint=responses` 或 `endpoint=gemini`。每次只返回一个入口的结果。普通模型列表、根路径 `/models`、Codex 专用目录和 Google 原生模型目录沿用原协议。
+默认按 Messages 入口计算。使用其他推理接口时传 `endpoint=chat_completions`、`endpoint=responses` 或 `endpoint=gemini`；传 `endpoint=all` 可一次返回全入口合并视角（每个模型附带 `supported_endpoints` 与按入口汇总的 `endpoints`）。普通模型列表、根路径 `/models`、Codex 专用目录和 Google 原生模型目录沿用原协议。
 
 ## 读结果
 
-1. 确认响应根对象的 `sub2api_quota.schema_version` 为 `1`。旧服务可能忽略参数并返回普通模型列表。缺少根扩展或版本未知时，客户端应提示额度信息不可用。
-2. 查看根扩展的 `key_admission`。如果为 `blocked`，这把 Key 受到共同预算阻断。模型有余量也不能解除这道限制。按当前运行模式报告实际适用的预算门槛。
-3. 查看该模型的 `sub2api_quota`。它包含 `status`、`recovers_at`、`accounts_available`、`accounts_total` 和代表账号的 `windows`。根扩展的 `endpoint` 和 `queried_at` 记录本次评估入口和查询时刻。
+1. 确认响应根对象的 `sub2api_quota.schema_version` 为 `1`（自 `v0.2.33-barry.10` 起附带 `schema_revision: 2` 增量扩展字段，完全向后兼容旧版 `v1` 客户端）。旧服务可能忽略参数并返回普通模型列表。缺少根扩展或版本未知时，客户端应提示额度信息不可用。
+2. 查看根扩展的 `key_admission` 与 `routing_strategy`。如果为 `blocked`，这把 Key 受到共同预算阻断；`key_admission.usage_windows` 提供匿名已用比例（`api_key_total`/`5h`/`1d`/`7d` 与订阅日/周/月，不暴露金额），便于提前感知 Key 自身触顶风险。`routing_strategy` 标明当前分组实际生效的路由策略（`priority` / `smart_within_priority` / `smart_global`）。
+3. 查看根扩展 `pools`（共享额度池总览）与每个模型的 `sub2api_quota`。除原有 `status`、`recovers_at`、`accounts_available`、`accounts_total` 和代表账号 `windows` 外，`schema_revision: 2` 还提供面向多代理编排的匿名决策字段：
+   - `shared_pool_id` / `provider_family`：请求作用域内的匿名共享池编号（如 `pool_1`）与粗粒度厂商族（如 `anthropic` / `openai` / `gemini` / `antigravity` / `grok` / `cn_coding`），帮助识别共用同一批底层账号的模型、避免并发撞池并方便跨厂商编排。
+   - `concurrency`：只读批量查询当前可用账号的实时并发占用（`in_use` / `limit` / `available` / `accounts_with_free_slot` / `saturated`）；成功读取时会将 `"concurrency"` 移出 `key_admission.unevaluated`。
+   - `accounts_breakdown` / `pool_summary`：按状态拆解全部候选账号（`available` / `rate_limited` / `exhausted` / `soft_exhausted` / `overloaded` / `policy_paused` / `temp_unschedulable` / `unknown`），并给出等效剩余容量 `remaining_capacity_equiv`、冷窗账号数 `cold_window_accounts`、所有可用账号的窗口区间 `window_ranges` 以及即便当前可用也可见的下一个不可用账号增援恢复时刻 `next_account_recovers_at`。
+   - `billing_posture`：后端权威判定账号池计费形态（`periodic` / `payg` / `hybrid`）与满额行为（`hard` / `soft_overage` / `soft_possible` / `none`），无需客户端按模型名猜测是否具备 Credits/Overages 或按量兜底。
+   - `dispatch_hint`：复用全平台智能路由评分（纯内存计算），给出编排建议 `recommendation`（`prefer_drain` 临期优先消耗 / `normal` / `conserve` 留作冷窗或按量兜底 / `tight` 高水位或并发吃紧 / `avoid`）、紧迫度 `urgency` 及临期窗口机会 `burn_opportunity`。开启智能路由时，代表账号 `windows` 与真实调度排序保持一致。
+   - `evidence` / `supported_endpoints`：给出窗口观测新鲜度（`age_seconds` / `stale`）及该模型支持的全部入口列表。
 
 | 状态 | 含义 |
 | --- | --- |

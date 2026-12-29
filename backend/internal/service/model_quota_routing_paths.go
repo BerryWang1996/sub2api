@@ -77,14 +77,23 @@ func quotaEndpointAllowsTarget(group *Group, decision CompositeRouteDecision) bo
 	}
 }
 
-func (s *GatewayService) populateModelQuotaRoutes(ctx context.Context, reader ModelQuotaRoutingReader, key *APIKey, groupIDs, pinIDs []int64, platformConstraints map[string]modelQuotaConstraintSet, planned []modelQuotaPlannedRoute, now time.Time) {
+func (s *GatewayService) populateModelQuotaRoutes(
+	ctx context.Context,
+	reader ModelQuotaRoutingReader,
+	key *APIKey,
+	groupIDs, pinIDs []int64,
+	platformConstraints map[string]modelQuotaConstraintSet,
+	planned []modelQuotaPlannedRoute,
+	smartCfg SmartRoutingConfig,
+	now time.Time,
+) bool {
 	if len(groupIDs) == 0 && len(pinIDs) == 0 {
-		return
+		return false
 	}
 	inventory, err := reader.ReadModelQuotaTargets(ctx, groupIDs, pinIDs, modelQuotaMaxAccounts)
 	if err != nil {
 		markModelQuotaRoutesFailed(planned, "target_inventory_unavailable")
-		return
+		return false
 	}
 	ids := make([]int64, 0, len(inventory.Accounts))
 	byGroup := make(map[int64][]int64)
@@ -97,7 +106,7 @@ func (s *GatewayService) populateModelQuotaRoutes(ctx context.Context, reader Mo
 	accounts, err := s.accountRepo.GetByIDs(ctx, ids)
 	if err != nil {
 		markModelQuotaRoutesFailed(planned, "account_evidence_unavailable")
-		return
+		return false
 	}
 	byID := make(map[int64]*Account, len(accounts))
 	for _, account := range accounts {
@@ -113,11 +122,12 @@ func (s *GatewayService) populateModelQuotaRoutes(ctx context.Context, reader Mo
 	channelByPlatform := make(map[string]*channelLookup)
 	channelErrors := make(map[string]error)
 	agCandidates := make(map[int64]*Account)
+	allCandidateAccounts := make(map[int64]*Account)
 	combinations := 0
-	for i := range planned {
-		route := &planned[i]
+
+	populateLeaf := func(route *modelQuotaPlannedRoute) {
 		if route.decision == nil {
-			continue
+			return
 		}
 		d := *route.decision
 		scoped := WithCompositeRouteDecision(ctx, d)
@@ -126,17 +136,21 @@ func (s *GatewayService) populateModelQuotaRoutes(ctx context.Context, reader Mo
 		}
 		if channelErrors[d.TargetPlatform] != nil {
 			route.reason, route.readFailed = "channel_configuration_unavailable", true
-			continue
+			return
 		}
 		groupID := key.Group.ID
+		strategyGroup := key.Group
 		if d.TargetGroupID != nil {
 			groupID = *d.TargetGroupID
 			group, present := inventory.Groups[groupID]
 			if !present || !group.IsActive() || group.Platform != d.TargetPlatform || !isConcreteRequestPlatform(group.Platform) {
 				route.reason = "invalid_route_destination"
-				continue
+				return
 			}
+			strategyGroup = &group
 		}
+		route.effectiveStrategy = ResolveEffectiveRoutingStrategy(strategyGroup, smartCfg)
+
 		possible := byGroup[groupID]
 		if d.TargetAccountID != nil {
 			possible = []int64{*d.TargetAccountID}
@@ -166,6 +180,7 @@ func (s *GatewayService) populateModelQuotaRoutes(ctx context.Context, reader Mo
 				continue
 			}
 			route.candidates = append(route.candidates, candidate)
+			allCandidateAccounts[account.ID] = account
 			if account.Platform == PlatformAntigravity {
 				agCandidates[account.ID] = account
 			}
@@ -175,26 +190,145 @@ func (s *GatewayService) populateModelQuotaRoutes(ctx context.Context, reader Mo
 		}
 	}
 
+	type routeEvalKey struct {
+		targetPlatform  string
+		targetGroupID   int64
+		targetAccountID int64
+		upstreamModel   string
+		source          string
+		evalClass       string
+	}
+	makeEvalKey := func(d CompositeRouteDecision) routeEvalKey {
+		var gid, aid int64
+		if d.TargetGroupID != nil {
+			gid = *d.TargetGroupID
+		}
+		if d.TargetAccountID != nil {
+			aid = *d.TargetAccountID
+		}
+		return routeEvalKey{
+			targetPlatform:  d.TargetPlatform,
+			targetGroupID:   gid,
+			targetAccountID: aid,
+			upstreamModel:   d.UpstreamModel,
+			source:          d.Source,
+			evalClass:       modelQuotaEndpointEvalClass(key.Group, d),
+		}
+	}
+
+	for i := range planned {
+		route := &planned[i]
+		if len(route.endpointRoutes) > 0 {
+			seen := make(map[routeEvalKey]*modelQuotaPlannedRoute, len(route.endpointRoutes))
+			for _, child := range route.endpointRoutes {
+				if child.decision == nil {
+					continue
+				}
+				ek := makeEvalKey(*child.decision)
+				if prev, ok := seen[ek]; ok {
+					child.candidates = append([]modelQuotaCandidate(nil), prev.candidates...)
+					child.reason = prev.reason
+					child.readFailed = prev.readFailed
+					child.effectiveStrategy = prev.effectiveStrategy
+					continue
+				}
+				populateLeaf(child)
+				seen[ek] = child
+			}
+			continue
+		}
+		populateLeaf(route)
+	}
+
+	// Fetch Antigravity usage snapshots once per unique candidate account.
 	if len(agCandidates) != 0 {
 		agAccounts := make([]*Account, 0, len(agCandidates))
 		for _, account := range agCandidates {
 			agAccounts = append(agAccounts, account)
 		}
 		reads := s.readModelQuotaAntigravity(ctx, agAccounts)
-		for i := range planned {
-			for j := range planned[i].candidates {
-				candidate := &planned[i].candidates[j]
-				if candidate.account.Platform == PlatformAntigravity {
-					candidate.constraints.merge(projectAntigravityModelQuota(candidate.account, candidate.upstreamModel, reads[candidate.account.ID]))
+		applyAG := func(cands []modelQuotaCandidate) {
+			for j := range cands {
+				candidate := &cands[j]
+				if candidate.account != nil && candidate.account.Platform == PlatformAntigravity {
+					read := reads[candidate.account.ID]
+					candidate.agUsage = read.usage
+					candidate.constraints.merge(projectAntigravityModelQuota(candidate.account, candidate.upstreamModel, read))
 				}
 			}
 		}
+		for i := range planned {
+			if len(planned[i].endpointRoutes) > 0 {
+				for _, child := range planned[i].endpointRoutes {
+					applyAG(child.candidates)
+				}
+			} else {
+				applyAG(planned[i].candidates)
+			}
+		}
+	}
+
+	// Read real-time concurrency load once across all unique eligible candidate accounts (read-only).
+	concurrencyEvaluated := false
+	if s.concurrencyService != nil && len(allCandidateAccounts) > 0 {
+		accountLoads := make([]AccountWithConcurrency, 0, len(allCandidateAccounts))
+		for _, acc := range allCandidateAccounts {
+			accountLoads = append(accountLoads, AccountWithConcurrency{
+				ID:             acc.ID,
+				MaxConcurrency: acc.Concurrency,
+			})
+		}
+		if loadMap, loadErr := s.concurrencyService.GetAccountsLoadBatch(ctx, accountLoads); loadErr == nil && loadMap != nil {
+			concurrencyEvaluated = true
+			applyLoad := func(cands []modelQuotaCandidate) {
+				for j := range cands {
+					candidate := &cands[j]
+					if candidate.account != nil {
+						candidate.loadInfo = loadMap[candidate.account.ID]
+						candidate.hasLoadInfo = true
+					}
+				}
+			}
+			for i := range planned {
+				if len(planned[i].endpointRoutes) > 0 {
+					for _, child := range planned[i].endpointRoutes {
+						applyLoad(child.candidates)
+					}
+				} else {
+					applyLoad(planned[i].candidates)
+				}
+			}
+		}
+	}
+	return concurrencyEvaluated
+}
+
+func modelQuotaEndpointEvalClass(group *Group, d CompositeRouteDecision) string {
+	switch d.Endpoint {
+	case CompositeRouteEndpointGemini:
+		return CompositeRouteEndpointGemini
+	case CompositeRouteEndpointMessages:
+		if group != nil && group.Platform == PlatformAnthropic && normalizeClaudeCodeLongContextModel(d.UpstreamModel) != d.UpstreamModel {
+			return "messages_long_ctx"
+		}
+		if group != nil && d.TargetPlatform == PlatformOpenAI && group.ResolveMessagesDispatchModel(d.UpstreamModel) != "" {
+			return "messages_openai_dispatch"
+		}
+		return "standard_text"
+	default:
+		return "standard_text"
 	}
 }
 
 func markModelQuotaRoutesFailed(planned []modelQuotaPlannedRoute, reason string) {
 	for i := range planned {
-		if planned[i].decision != nil {
+		if len(planned[i].endpointRoutes) > 0 {
+			for _, child := range planned[i].endpointRoutes {
+				if child.decision != nil {
+					child.reason, child.readFailed = reason, true
+				}
+			}
+		} else if planned[i].decision != nil {
 			planned[i].reason, planned[i].readFailed = reason, true
 		}
 	}
@@ -210,7 +344,7 @@ func quotaAccountHasGroup(account *Account, groupID int64) bool {
 }
 
 func (s *GatewayService) modelQuotaAccountPath(ctx context.Context, key *APIKey, account *Account, d CompositeRouteDecision, channel *channelLookup, platformConstraints map[string]modelQuotaConstraintSet, thresholds map[string]int, now time.Time) (modelQuotaCandidate, bool) {
-	result := modelQuotaCandidate{account: account}
+	result := modelQuotaCandidate{account: account, targetPlatform: d.TargetPlatform}
 	mixed := d.TargetGroupID == nil && d.TargetAccountID == nil && (d.TargetPlatform == PlatformGemini || d.TargetPlatform == PlatformAnthropic) && account.IsMixedSchedulingEnabled()
 	if account.ExpiresAt != nil && account.AutoPauseOnExpired && !account.ExpiresAt.After(now) {
 		result.blockedReason = "account_expired"

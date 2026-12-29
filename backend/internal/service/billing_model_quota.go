@@ -14,6 +14,58 @@ type modelQuotaAdmission struct {
 	missing       []string
 	recovery      time.Time
 	recoveryKnown bool
+	usageOrder    []string
+	usageByWindow map[string]ModelQuotaAdmissionWindow
+}
+
+func (a *modelQuotaAdmission) recordUsage(name string, limit, usage, held float64, reset *time.Time, now time.Time) {
+	if name == "" || limit <= 0 || !validModelQuotaNumber(limit) || !validModelQuotaNumber(usage) || !validModelQuotaNumber(held) {
+		return
+	}
+	total := usage + held
+	if !validModelQuotaNumber(total) {
+		return
+	}
+	pct := math.Round((total/limit*100.0)*10) / 10
+	if !validModelQuotaNumber(pct) {
+		return
+	}
+	var displayReset *time.Time
+	if reset != nil && reset.After(now) {
+		displayReset = modelQuotaDisplayTimePtr(reset)
+	}
+	if a.usageByWindow == nil {
+		a.usageByWindow = make(map[string]ModelQuotaAdmissionWindow)
+	}
+	if existing, ok := a.usageByWindow[name]; ok {
+		if pct > existing.UsedPercent {
+			existing.UsedPercent = pct
+		}
+		if existing.ResetsAt == nil && displayReset != nil {
+			existing.ResetsAt = displayReset
+		}
+		a.usageByWindow[name] = existing
+		return
+	}
+	a.usageOrder = append(a.usageOrder, name)
+	a.usageByWindow[name] = ModelQuotaAdmissionWindow{
+		Window:      name,
+		UsedPercent: pct,
+		ResetsAt:    displayReset,
+	}
+}
+
+func (a *modelQuotaAdmission) usageWindows() []ModelQuotaAdmissionWindow {
+	if len(a.usageOrder) == 0 {
+		return nil
+	}
+	out := make([]ModelQuotaAdmissionWindow, 0, len(a.usageOrder))
+	for _, name := range a.usageOrder {
+		if w, ok := a.usageByWindow[name]; ok {
+			out = append(out, w)
+		}
+	}
+	return out
 }
 
 func (a *modelQuotaAdmission) block(reason string, reset *time.Time, now time.Time) {
@@ -47,6 +99,7 @@ func (a *modelQuotaAdmission) result(now time.Time, eligibleUntil *time.Time, un
 		Unevaluated:   uniqueModelQuotaStrings(append(unevaluated, a.missing...)),
 		NotApplicable: notApplicable,
 		Recovery:      recovery,
+		UsageWindows:  a.usageWindows(),
 	}
 }
 
@@ -92,6 +145,8 @@ func (s *BillingCacheService) ReadModelQuotaBilling(ctx context.Context, key *AP
 	}
 	if !validModelQuotaNumber(key.Quota) || !validModelQuotaNumber(key.QuotaUsed) {
 		result.missing = append(result.missing, "api_key_total_evidence_unavailable")
+	} else if key.Quota > 0 {
+		result.recordUsage("api_key_total", key.Quota, key.QuotaUsed, 0, nil, now)
 	}
 	if key.Status == StatusAPIKeyQuotaExhausted || key.IsQuotaExhausted() {
 		result.block("api_key_quota_exhausted", nil, now)
@@ -220,11 +275,35 @@ func (a *modelQuotaAdmission) check(window modelQuotaBillingWindow, held float64
 	case !validModelQuotaNumber(window.limit) || !validModelQuotaNumber(window.usage) ||
 		!validModelQuotaNumber(held) || !validModelQuotaNumber(window.usage+held):
 		a.missing = append(a.missing, "invalid_billing_window_measurement")
-	case window.usage+held >= window.limit:
-		if held >= window.limit {
-			window.reset = nil
+	default:
+		a.recordUsage(admissionWindowNameForReason(window.reason), window.limit, window.usage, held, window.reset, now)
+		if window.usage+held >= window.limit {
+			if held >= window.limit {
+				window.reset = nil
+			}
+			a.block(window.reason, window.reset, now)
 		}
-		a.block(window.reason, window.reset, now)
+	}
+}
+
+func admissionWindowNameForReason(reason string) string {
+	switch reason {
+	case "api_key_quota_exhausted":
+		return "api_key_total"
+	case "api_key_5h_quota_exhausted":
+		return "api_key_5h"
+	case "api_key_1d_quota_exhausted":
+		return "api_key_1d"
+	case "api_key_7d_quota_exhausted":
+		return "api_key_7d"
+	case "subscription_daily_quota_exhausted":
+		return "subscription_daily"
+	case "subscription_weekly_quota_exhausted":
+		return "subscription_weekly"
+	case "subscription_monthly_quota_exhausted":
+		return "subscription_monthly"
+	default:
+		return ""
 	}
 }
 

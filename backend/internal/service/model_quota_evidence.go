@@ -21,45 +21,11 @@ func (ids modelQuotaPoolIDs) id(identity string) string {
 }
 
 func aggregateModelQuota(candidates []modelQuotaCandidate, unobserved string, ids modelQuotaPoolIDs, now time.Time) ModelQuotaModel {
-	model := ModelQuotaModel{Status: modelQuotaBlocked, AccountsTotal: len(candidates), Windows: []ModelQuotaWindow{}}
-	var selected *modelQuotaCandidate
-	var selectedRecovery *time.Time
-	selectedScore := -1.0
-	if unobserved != "" {
-		model.Status = modelQuotaUnknown
-		model.Reasons = append(model.Reasons, unobserved)
-	}
-	for i := range candidates {
-		candidate := &candidates[i]
-		status, recovery, reasons := modelQuotaCandidateStatus(*candidate, now)
-		model.Reasons = append(model.Reasons, reasons...)
-		if status == modelQuotaAvailable {
-			model.AccountsAvailable++
-		}
-		score := modelQuotaAvailableHeadroom(candidate.constraints.windows, now)
-		if modelQuotaStatusPriority(status) > modelQuotaStatusPriority(model.Status) ||
-			status == model.Status && (selected == nil ||
-				status == modelQuotaAvailable && score > selectedScore ||
-				status != modelQuotaAvailable && recovery != nil && (selectedRecovery == nil || recovery.Before(*selectedRecovery))) {
-			model.Status, selected, selectedRecovery, selectedScore = status, candidate, recovery, score
-		}
-	}
-	if selected != nil {
-		model.RecoversAt = modelQuotaDisplayTimePtr(selectedRecovery)
-		seen := make(map[string]bool)
-		for _, window := range selected.constraints.windows {
-			if window.usedPercent == nil || !modelQuotaWindowCurrent(window, now) || seen[window.identity] {
-				continue
-			}
-			seen[window.identity] = true
-			model.Windows = append(model.Windows, ModelQuotaWindow{
-				Window: window.window, UsedPercent: *window.usedPercent, Pool: ids.id(window.identity),
-				ResetsAt: modelQuotaDisplayTimePtr(window.resetsAt), ObservedAt: modelQuotaDisplayTimePtr(window.observedAt),
-			})
-		}
-	}
-	model.Reasons = uniqueModelQuotaStrings(model.Reasons)
-	return model
+	return aggregateModelQuotaEnriched(candidates, modelQuotaAggregateOptions{
+		unobserved:      unobserved,
+		routingStrategy: RoutingStrategyPriority,
+		smartRoutingCfg: DefaultSmartRoutingConfig(),
+	}, ids, now)
 }
 
 func modelQuotaStatusPriority(status string) int {

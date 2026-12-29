@@ -216,3 +216,34 @@ func TestModelQuotaAuthRejectsRevokedSubscriptionWithWarmCache(t *testing.T) {
 	require.Equal(t, http.StatusForbidden, response.Code)
 	require.Contains(t, response.Body.String(), "SUBSCRIPTION_NOT_FOUND")
 }
+
+func TestModelQuotaAuthAcceptsEndpointAllAndRejectsInvalid(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	key := testModelQuotaKey(service.SubscriptionTypeStandard)
+	key.Status = service.StatusActive
+	cfg := &config.Config{RunMode: config.RunModeSimple}
+	apiKeys := service.NewAPIKeyService(&stubApiKeyRepo{
+		getByKey: func(context.Context, string) (*service.APIKey, error) { return key, nil },
+	}, nil, nil, nil, nil, nil, cfg)
+
+	gotEndpoint := ""
+	engine := gin.New()
+	engine.GET("/v1/models", NewModelQuotaAuth(NewAPIKeyAuthMiddleware(apiKeys, nil, cfg), apiKeys, nil, cfg,
+		func(c *gin.Context, endpoint string) {
+			gotEndpoint = endpoint
+			c.JSON(http.StatusOK, gin.H{"endpoint": endpoint})
+		}))
+
+	req := httptest.NewRequest(http.MethodGet, "/v1/models?include=quota&endpoint=all", nil)
+	req.Header.Set("Authorization", "Bearer "+key.Key)
+	rec := httptest.NewRecorder()
+	engine.ServeHTTP(rec, req)
+	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+	require.Equal(t, service.ModelQuotaEndpointAll, gotEndpoint)
+
+	badReq := httptest.NewRequest(http.MethodGet, "/v1/models?include=quota&endpoint=invalid", nil)
+	badReq.Header.Set("Authorization", "Bearer "+key.Key)
+	badRec := httptest.NewRecorder()
+	engine.ServeHTTP(badRec, badReq)
+	require.Equal(t, http.StatusBadRequest, badRec.Code)
+}

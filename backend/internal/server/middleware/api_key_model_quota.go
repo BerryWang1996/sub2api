@@ -84,12 +84,13 @@ func parseModelQuotaRequest(c *gin.Context) (*modelQuotaRequest, error) {
 		if len(endpoints) == 1 {
 			switch endpoints[0] {
 			case service.CompositeRouteEndpointMessages, service.CompositeRouteEndpointChatCompletions,
-				service.CompositeRouteEndpointResponses, service.CompositeRouteEndpointGemini:
+				service.CompositeRouteEndpointResponses, service.CompositeRouteEndpointGemini,
+				service.ModelQuotaEndpointAll:
 				quota.endpoint = endpoints[0]
 				return quota, nil
 			}
 		}
-		return nil, errors.New("endpoint must be one of messages, chat_completions, responses or gemini")
+		return nil, errors.New("endpoint must be one of messages, chat_completions, responses, gemini or all")
 	}
 	return quota, nil
 }
